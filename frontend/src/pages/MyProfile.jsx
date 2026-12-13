@@ -1,11 +1,11 @@
-import React, { useContext, useEffect, useState } from 'react'
-import { AppContext } from '../context/AppContext'
+import { useContext, useState } from 'react'
+import { AppContext } from '../context/AppContextContext'
 import axios from 'axios'
 import { toast } from 'react-toastify'
 import { assets } from '../assets/assets'
 import LanguageSwitcher from '../components/LanguageSwitcher'
-import { JALNA_TALUKA_OPTIONS, JALNA_TALUKAS } from '../constants/jalnaLocations'
 import { useTranslation } from 'react-i18next'
+import PageHeader from '../components/PageHeader'
 
 const MyProfile = () => {
 
@@ -13,7 +13,7 @@ const MyProfile = () => {
 
     const [image, setImage] = useState(false)
 
-    const { token, backendUrl, userData, setUserData, loadUserProfileData } = useContext(AppContext)
+    const { token, backendUrl, userData, setUserData, loadUserProfileData, districts, talukas } = useContext(AppContext)
     const { t } = useTranslation()
 
     // Function to update user profile data using API
@@ -28,6 +28,7 @@ const MyProfile = () => {
             formData.append('address', JSON.stringify(userData.address))
             formData.append('gender', userData.gender)
             formData.append('dob', userData.dob)
+            formData.append('district', userData.district || '')
             formData.append('taluka', userData.taluka || '')
             formData.append('village', userData.village || '')
             formData.append('language', localStorage.getItem('jalnacare-language') || 'en')
@@ -54,7 +55,9 @@ const MyProfile = () => {
     }
 
     return userData ? (
-        <div className='max-w-lg flex flex-col gap-2 text-sm pt-5'>
+        <div className='space-y-5'>
+        <PageHeader title='My profile' description='Keep your contact and location details up to date for appointment requests.' />
+        <div className='max-w-3xl flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm sm:p-6'>
 
             {isEdit
                 ? <label htmlFor='image' >
@@ -69,17 +72,17 @@ const MyProfile = () => {
 
             {isEdit
                 ? <input className='bg-gray-50 text-3xl font-medium max-w-60' type="text" onChange={(e) => setUserData(prev => ({ ...prev, name: e.target.value }))} value={userData.name} />
-                : <p className='font-medium text-3xl text-[#262626] mt-4'>{userData.name}</p>
+                : <p className='font-medium text-3xl text-textPrimary mt-4'>{userData.name}</p>
             }
 
-            <hr className='bg-[#ADADAD] h-[1px] border-none' />
+            <hr className='bg-border h-[1px] border-none' />
 
-            <div className='rounded-2xl border border-blue-100 bg-blue-50 p-4'>
+            <div className='rounded-2xl border border-emerald-100 bg-emerald-50 p-4'>
                 <p className='font-semibold text-slate-800'>{t('language')}</p>
                 <div className='mt-3'><LanguageSwitcher /></div>
                 <label className='mt-4 flex min-h-12 items-center justify-between gap-3 text-sm text-slate-700'>
                     <span>{t('notificationsEnabled')}</span>
-                    <input type='checkbox' checked={userData.notificationsEnabled !== false} onChange={(event) => setUserData(prev => ({ ...prev, notificationsEnabled: event.target.checked }))} className='h-5 w-5 accent-blue-600' />
+                    <input type='checkbox' checked={userData.notificationsEnabled !== false} onChange={(event) => setUserData(prev => ({ ...prev, notificationsEnabled: event.target.checked }))} className='h-5 w-5 accent-primary' />
                 </label>
             </div>
 
@@ -87,12 +90,12 @@ const MyProfile = () => {
                 <p className='text-gray-600 underline mt-3'>CONTACT INFORMATION</p>
                 <div className='grid grid-cols-[1fr_3fr] gap-y-2.5 mt-3 text-[#363636]'>
                     <p className='font-medium'>Email id:</p>
-                    <p className='text-blue-500'>{userData.email}</p>
+                    <p className='text-primary'>{userData.email}</p>
                     <p className='font-medium'>Phone:</p>
 
                     {isEdit
                         ? <input className='bg-gray-50 max-w-52' type="text" onChange={(e) => setUserData(prev => ({ ...prev, phone: e.target.value }))} value={userData.phone} />
-                        : <p className='text-blue-500'>{userData.phone}</p>
+                        : <p className='text-primary'>{userData.phone}</p>
                     }
 
                     <p className='font-medium'>Address:</p>
@@ -105,10 +108,12 @@ const MyProfile = () => {
                         : <p className='text-gray-500'>{userData.address.line1} <br /> {userData.address.line2}</p>
                     }
 
+                    <p className='font-medium'>District:</p>
+                    {isEdit ? <select className='bg-gray-50' value={userData.district || ''} onChange={(event) => setUserData(prev => ({ ...prev, district: event.target.value, taluka: '' }))}><option value=''>Select district</option>{districts.map((item) => <option key={item._id} value={item.name}>{item.name}</option>)}</select> : <p className='text-gray-500'>{userData.district || '-'}</p>}
                     <p className='font-medium'>Taluka:</p>
-                    {isEdit ? <select className='bg-gray-50' value={userData.taluka || ''} onChange={(event) => setUserData(prev => ({ ...prev, taluka: event.target.value, village: '' }))}><option value=''>{t('selectTaluka')}</option>{JALNA_TALUKA_OPTIONS.map((item) => <option key={item}>{item}</option>)}</select> : <p className='text-gray-500'>{userData.taluka || '-'}</p>}
-                    <p className='font-medium'>Village:</p>
-                    {isEdit ? <select className='bg-gray-50' disabled={!userData.taluka} value={userData.village || ''} onChange={(event) => setUserData(prev => ({ ...prev, village: event.target.value }))}><option value=''>Select village</option>{(JALNA_TALUKAS[userData.taluka] || []).map((item) => <option key={item}>{item}</option>)}</select> : <p className='text-gray-500'>{userData.village || '-'}</p>}
+                    {isEdit ? <select className='bg-gray-50' value={userData.taluka || ''} disabled={!userData.district} onChange={(event) => setUserData(prev => ({ ...prev, taluka: event.target.value, village: '' }))}><option value=''>{t('selectTaluka')}</option>{talukas.filter((item) => districts.find((district) => district.name === userData.district)?._id === item.districtId).map((item) => <option key={item._id} value={item.name}>{item.name}</option>)}</select> : <p className='text-gray-500'>{userData.taluka || '-'}</p>}
+                    <p className='font-medium'>Locality:</p>
+                    {isEdit ? <input className='bg-gray-50' value={userData.village || ''} onChange={(event) => setUserData(prev => ({ ...prev, village: event.target.value }))} /> : <p className='text-gray-500'>{userData.village || '-'}</p>}
 
                 </div>
             </div>
@@ -143,6 +148,7 @@ const MyProfile = () => {
                 }
 
             </div>
+        </div>
         </div>
     ) : null
 }

@@ -4,8 +4,8 @@ import authAdmin from "../middleware/authAdmin.js"
 
 const moderationRouter = express.Router()
 
-moderationRouter.get("/pending-reviews", getPendingReviews)
-moderationRouter.get("/flagged-reviews", getFlaggedReviews)
+moderationRouter.get("/pending-reviews", authAdmin, getPendingReviews)
+moderationRouter.get("/flagged-reviews", authAdmin, getFlaggedReviews)
 moderationRouter.post("/approve", authAdmin, approveReview)
 moderationRouter.post("/flag", authAdmin, flagReview)
 moderationRouter.post("/delete-flagged", authAdmin, deleteFlaggedReview)

@@ -1,15 +1,13 @@
 import axios from "axios";
-import { createContext, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "react-toastify";
-
-
-export const AdminContext = createContext()
+import PropTypes from 'prop-types'
+import { AdminContext } from './AdminContextContext'
 
 const AdminContextProvider = (props) => {
 
    const backendUrl = import.meta.env.VITE_BACKEND_URL
 
-    console.log("BACKEND URL:", backendUrl)
 
     const [aToken, setAToken] = useState(localStorage.getItem('aToken') ? localStorage.getItem('aToken') : '')
 
@@ -18,7 +16,7 @@ const AdminContextProvider = (props) => {
     const [dashData, setDashData] = useState(false)
 
     // Getting all Doctors data from Database using API
-    const getAllDoctors = async () => {
+    const getAllDoctors = useCallback(async () => {
 
         try {
 
@@ -33,7 +31,7 @@ const AdminContextProvider = (props) => {
             toast.error(error.message)
         }
 
-    }
+    }, [aToken, backendUrl])
 
     // Function to change doctor availablity using API
     const changeAvailability = async (docId) => {
@@ -55,7 +53,7 @@ const AdminContextProvider = (props) => {
 
 
     // Getting all appointment data from Database using API
-    const getAllAppointments = async () => {
+    const getAllAppointments = useCallback(async () => {
 
         try {
 
@@ -71,7 +69,7 @@ const AdminContextProvider = (props) => {
             console.log(error)
         }
 
-    }
+    }, [aToken, backendUrl])
 
     // Function to cancel appointment using API
     const cancelAppointment = async (appointmentId) => {
@@ -95,7 +93,7 @@ const AdminContextProvider = (props) => {
     }
 
     // Getting Admin Dashboard data from Database using API
-    const getDashData = async () => {
+    const getDashData = useCallback(async () => {
         try {
 
             const { data } = await axios.get(backendUrl + '/api/admin/dashboard', { headers: { aToken } })
@@ -111,7 +109,7 @@ const AdminContextProvider = (props) => {
             toast.error(error.message)
         }
 
-    }
+    }, [aToken, backendUrl])
 
     const value = {
         aToken, setAToken,
@@ -134,3 +132,7 @@ const AdminContextProvider = (props) => {
 }
 
 export default AdminContextProvider
+
+AdminContextProvider.propTypes = {
+    children: PropTypes.node.isRequired
+}

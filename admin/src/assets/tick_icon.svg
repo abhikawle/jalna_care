@@ -1,10 +1,10 @@
 <svg width="50" height="50" viewBox="0 0 50 50" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g filter="url(#filter0_d_6081_341)">
 <circle cx="25" cy="21" r="21" fill="#F5FEF7"/>
-<circle cx="25" cy="21" r="20.5" stroke="#7CFF89"/>
+<circle cx="25" cy="21" r="20.5" stroke="#B3C3D3"/>
 </g>
-<rect x="23.518" y="25.7374" width="11.478" height="0.732635" rx="0.366318" transform="rotate(-45.7402 23.518 25.7374)" fill="#45FF57" stroke="#52FF64" stroke-width="0.732635"/>
-<rect x="23.6144" y="26.0328" width="5.71838" height="0.732635" rx="0.366318" transform="rotate(-135.74 23.6144 26.0328)" fill="#45FF57" stroke="#52FF64" stroke-width="0.732635"/>
+<rect x="23.518" y="25.7374" width="11.478" height="0.732635" rx="0.366318" transform="rotate(-45.7402 23.518 25.7374)" fill="#1B3A5C" stroke="#1B3A5C" stroke-width="0.732635"/>
+<rect x="23.6144" y="26.0328" width="5.71838" height="0.732635" rx="0.366318" transform="rotate(-135.74 23.6144 26.0328)" fill="#1B3A5C" stroke="#1B3A5C" stroke-width="0.732635"/>
 <defs>
 <filter id="filter0_d_6081_341" x="0" y="0" width="50" height="50" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
 <feFlood flood-opacity="0" result="BackgroundImageFix"/>

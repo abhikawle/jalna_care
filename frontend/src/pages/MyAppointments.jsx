@@ -1,14 +1,20 @@
-import React, { useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AppContext } from '../context/AppContext'
+import { useLocation } from 'react-router-dom'
+import { AppContext } from '../context/AppContextContext'
+import isInvalidSessionError from '../utils/authErrors'
 import axios from 'axios'
 import { toast } from 'react-toastify'
 import { assets } from '../assets/assets'
+import PageHeader from '../components/PageHeader'
+import { Link } from 'react-router-dom'
 
 const MyAppointments = () => {
 
-    const { backendUrl, token } = useContext(AppContext)
+    const { backendUrl, token, clearInvalidToken } = useContext(AppContext)
     const navigate = useNavigate()
+    const location = useLocation()
+    const isHistory = location.pathname === '/my-history'
 
     const [appointments, setAppointments] = useState([])
     const [payment, setPayment] = useState('')
@@ -22,22 +28,33 @@ const MyAppointments = () => {
 
     // Function to format the date eg. ( 20_01_2000 => 20 Jan 2000 )
     const slotDateFormat = (slotDate) => {
+        if (!slotDate) return 'Date unavailable'
+        if (/^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
+            const [year, month, day] = slotDate.split('-')
+            return `${Number(day)} ${months[Number(month) - 1]} ${year}`
+        }
+
         const dateArray = slotDate.split('_')
-        return dateArray[0] + " " + months[Number(dateArray[1])] + " " + dateArray[2]
+        return dateArray[0] + " " + months[Number(dateArray[1]) - 1] + " " + dateArray[2]
     }
 
     // Getting User Appointments Data Using API
-    const getUserAppointments = async () => {
+    const getUserAppointments = useCallback(async () => {
         try {
 
             const { data } = await axios.get(backendUrl + '/api/user/appointments', { headers: { token } })
-            setAppointments(data.appointments.reverse())
+            if (!data.success || !Array.isArray(data.appointments)) throw new Error(data.message || 'Appointment history is unavailable.')
+            setAppointments([...data.appointments].reverse())
 
         } catch (error) {
             console.log(error)
+            if (isInvalidSessionError(error)) {
+                clearInvalidToken()
+                return
+            }
             toast.error(error.message)
         }
-    }
+    }, [backendUrl, clearInvalidToken, token])
 
     // Function to cancel appointment Using API
     const cancelAppointment = async (appointmentId) => {
@@ -58,6 +75,98 @@ const MyAppointments = () => {
             toast.error(error.message)
         }
 
+    }
+
+    const rescheduleAppointment = async (appointmentId) => {
+        const slotDate = window.prompt('Enter new appointment date (YYYY-MM-DD)')
+        if (!slotDate) return
+        const slotTime = window.prompt('Enter new appointment time (HH:MM, 24-hour)')
+        if (!slotTime) return
+        try {
+            const { data } = await axios.post(
+                backendUrl + '/api/user/reschedule-appointment',
+                { appointmentId, slotDate, slotTime },
+                { headers: { token } }
+            )
+            if (data.success) {
+                toast.success(data.message)
+                getUserAppointments()
+            } else {
+                toast.error(data.message)
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message)
+        }
+    }
+
+    const verifyArrivalOtp = async (appointmentId) => {
+        const otp = window.prompt('Enter the 6-digit arrival verification code')
+        if (!otp) return
+        try {
+            const { data } = await axios.post(
+                backendUrl + '/api/appointment-safety/patient/verify-arrival-otp',
+                { appointmentId, otp },
+                { headers: { token } }
+            )
+            if (data.success) {
+                toast.success(data.message)
+                getUserAppointments()
+            } else {
+                toast.error(data.message)
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message)
+        }
+    }
+
+    const acknowledgeCompletion = async (appointmentId) => {
+        try {
+            const { data } = await axios.post(
+                backendUrl + '/api/appointment-safety/patient/acknowledge-completion',
+                { appointmentId },
+                { headers: { token } }
+            )
+            if (data.success) {
+                toast.success(data.message)
+                getUserAppointments()
+            } else {
+                toast.error(data.message)
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message)
+        }
+    }
+
+    const setLocationConsent = async (appointmentId, consent) => {
+        try {
+            const { data } = await axios.post(
+                backendUrl + '/api/appointment-safety/patient/location-consent',
+                { appointmentId, consent },
+                { headers: { token } }
+            )
+            if (data.success) {
+                toast.success(consent ? 'Location sharing enabled for this appointment.' : 'Location sharing disabled.')
+                getUserAppointments()
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message)
+        }
+    }
+
+    const reportReview = async (appointment) => {
+        const reason = window.prompt('Report reason: inappropriate, false-information, medical-sensitive, harassment, spam, or other')
+        if (!reason) return
+        const description = window.prompt('Optional description') || ''
+        try {
+            await axios.post(
+                backendUrl + '/api/review/report',
+                { docId: appointment.docId, appointmentId: appointment._id, reason, description },
+                { headers: { token } }
+            )
+            toast.success('Review report submitted.')
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message)
+        }
     }
 
     // Function to open review modal
@@ -116,7 +225,6 @@ const MyAppointments = () => {
             receipt: order.receipt,
             handler: async (response) => {
 
-                console.log(response)
 
                 try {
                     const { data } = await axios.post(backendUrl + "/api/user/verifyRazorpay", response, { headers: { token } });
@@ -171,23 +279,36 @@ const MyAppointments = () => {
         if (token) {
             getUserAppointments()
         }
-    }, [token])
+    }, [getUserAppointments, token])
+
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const visibleAppointments = appointments.filter((item) => {
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(item.slotDate || '')
+            ? new Date(`${item.slotDate}T00:00:00`)
+            : (() => {
+                const [day, month, year] = (item.slotDate || '').split('_').map(Number)
+                return day && month && year ? new Date(year, month - 1, day) : null
+            })()
+        if (isHistory) return item.cancelled || item.isCompleted || (date && date < today)
+        return !item.cancelled && !item.isCompleted && (!date || date >= today)
+    })
 
     return (
-        <div>
-            <p className='pb-3 mt-12 text-lg font-medium text-gray-600 border-b'>My appointments</p>
-            <div className=''>
-                {appointments.map((item, index) => (
-                    <div key={index} className='grid grid-cols-[1fr_2fr] gap-4 sm:flex sm:gap-6 py-4 border-b'>
+        <div className='space-y-5'>
+            <PageHeader title={isHistory ? 'Appointment history' : 'My appointments'} description={isHistory ? 'Review completed, cancelled, and previous visits.' : 'Review upcoming, completed, or cancelled appointment details.'} action={!isHistory && <Link to='/book-appointment' className='inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white'>Book appointment</Link>} />
+            <div className='space-y-4'>
+                {visibleAppointments.map((item, index) => (
+                    <div key={item._id || index} className='grid grid-cols-[5rem_1fr] gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-[8rem_1fr_auto] sm:gap-6 sm:p-5'>
                         <div>
-                            <img className='w-36 bg-[#EAEFFF]' src={item.docData.image} alt="" />
+                            {item.docData?.image ? <img className='h-20 w-20 rounded-xl bg-primary/5 object-cover sm:h-28 sm:w-28' src={item.docData.image} alt={`Portrait of ${item.docData.name || 'physiotherapist'}`} /> : <div className='h-20 w-20 rounded-xl bg-slate-100 sm:h-28 sm:w-28' aria-hidden='true' />}
                         </div>
-                        <div className='flex-1 text-sm text-[#5E5E5E]'>
-                            <p className='text-[#262626] text-base font-semibold'>{item.docData.name}</p>
-                            <p>{item.docData.speciality}</p>
+                        <div className='min-w-0 flex-1 text-sm text-slate-600'>
+                            <p className='text-base font-semibold text-slate-900'>{item.docData?.name || 'Physiotherapist'}</p>
+                            <p>{item.docData?.speciality}</p>
                             <div className='mt-2 flex flex-wrap gap-2'>
                                 {item.consultationType && (
-                                    <span className='rounded-full bg-[#edf7f5] px-2 py-1 text-xs font-medium text-[#1f7a6d]'>
+                                    <span className='rounded-full bg-primary/5 px-2 py-1 text-xs font-medium text-primary'>
                                         {item.consultationType === 'same-day' ? '⚡ Same-day' : item.consultationType === 'video' ? '📱 Video' : '🏥 In-clinic'}
                                     </span>
                                 )}
@@ -195,28 +316,34 @@ const MyAppointments = () => {
                                     <span className='rounded-full bg-orange-100 px-2 py-1 text-xs font-medium text-orange-700'>Urgent</span>
                                 )}
                             </div>
-                            {!item.cancelled && !item.payment && <p className='mt-3 rounded border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800'>Contact details unlock after payment.</p>}
-                            {!item.cancelled && item.payment && <div className='mt-3 rounded border border-green-200 bg-green-50 p-3 text-sm text-green-800'><p className='font-semibold'>Contact Doctor</p><p>{item.docData.phoneNumber || 'Phone number unavailable'}</p><p>{[item.docData.clinicAddress?.line1, item.docData.clinicAddress?.line2, item.docData.clinicAddress?.village, item.docData.clinicAddress?.taluka, item.docData.clinicAddress?.city, item.docData.clinicAddress?.state, item.docData.clinicAddress?.zipcode].filter(Boolean).join(', ') || 'Clinic address unavailable'}</p><div className='mt-2 flex flex-wrap gap-2'><a href={`tel:${item.docData.phoneNumber}`} className='rounded bg-green-700 px-3 py-1 text-white'>Call Now</a>{item.docData.phoneNumber && <a href={`https://wa.me/${item.docData.phoneNumber.replace(/\D/g, '')}`} target='_blank' rel='noreferrer' className='rounded border border-green-700 px-3 py-1 text-green-700'>WhatsApp</a>}<a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([item.docData.clinicAddress?.line1, item.docData.clinicAddress?.line2, item.docData.clinicAddress?.village, item.docData.clinicAddress?.taluka, item.docData.clinicAddress?.city, item.docData.clinicAddress?.state, item.docData.clinicAddress?.zipcode].filter(Boolean).join(', '))}`} target='_blank' rel='noreferrer' className='rounded border border-green-700 px-3 py-1 text-green-700'>Directions</a></div></div>}
-                            <p className='text-[#464646] font-medium mt-1'>Address:</p>
-                            <p className=''>{item.docData.address.line1}</p>
-                            <p className=''>{item.docData.address.line2}</p>
-                            <p className=' mt-1'><span className='text-sm text-[#3C3C3C] font-medium'>Date & Time:</span> {slotDateFormat(item.slotDate)} |  {item.slotTime}</p>
+                            {!item.cancelled && !item.payment && item.docData.isDemo && <p className='mt-3 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'>Demo appointment saved. Payment is disabled for this provider.</p>}
+                            {!item.cancelled && !item.payment && !item.docData.isDemo && <p className='mt-3 rounded border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-900'>Contact details unlock after payment.</p>}
+                            {!item.cancelled && item.payment && <div className='mt-3 rounded border border-green-200 bg-green-50 p-3 text-sm text-green-800'><p className='font-semibold'>Contact Physiotherapist</p><p>{item.docData.phoneNumber || 'Phone number unavailable'}</p><p>{[item.docData.clinicAddress?.line1, item.docData.clinicAddress?.line2, item.docData.clinicAddress?.village, item.docData.clinicAddress?.taluka, item.docData.clinicAddress?.city, item.docData.clinicAddress?.state, item.docData.clinicAddress?.zipcode].filter(Boolean).join(', ') || 'Clinic address unavailable'}</p><div className='mt-2 flex flex-wrap gap-2'><a href={`tel:${item.docData.phoneNumber}`} className='rounded bg-green-700 px-3 py-1 text-white'>Call Now</a>{item.docData.phoneNumber && <a href={`https://wa.me/${item.docData.phoneNumber.replace(/\D/g, '')}`} target='_blank' rel='noreferrer' className='rounded border border-green-700 px-3 py-1 text-green-700'>WhatsApp</a>}<a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([item.docData.clinicAddress?.line1, item.docData.clinicAddress?.line2, item.docData.clinicAddress?.village, item.docData.clinicAddress?.taluka, item.docData.clinicAddress?.city, item.docData.clinicAddress?.state, item.docData.clinicAddress?.zipcode].filter(Boolean).join(', '))}`} target='_blank' rel='noreferrer' className='rounded border border-green-700 px-3 py-1 text-green-700'>Directions</a></div></div>}
+                            <p className='mt-2 font-medium text-slate-800'>Address:</p>
+                            <p>{item.docData?.address?.line1 || 'Address available after booking confirmation'}</p>
+                            {item.docData?.address?.line2 && <p>{item.docData.address.line2}</p>}
+                            <p className='mt-1'><span className='font-medium text-slate-800'>Date &amp; Time:</span> {slotDateFormat(item.slotDate)} | {item.slotTime}</p>
                         </div>
-                        <div></div>
-                        <div className='flex flex-col gap-2 justify-end text-sm text-center'>
-                            {!item.cancelled && !item.payment && !item.isCompleted && payment !== item._id && <button onClick={() => setPayment(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-primary hover:text-white transition-all duration-300'>Pay Online</button>}
-                            {!item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentStripe(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 hover:text-white transition-all duration-300 flex items-center justify-center'><img className='max-w-20 max-h-5' src={assets.stripe_logo} alt="" /></button>}
-                            {!item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentRazorpay(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 hover:text-white transition-all duration-300 flex items-center justify-center'><img className='max-w-20 max-h-5' src={assets.razorpay_logo} alt="" /></button>}
-                            {!item.cancelled && item.payment && !item.isCompleted && <button className='sm:min-w-48 py-2 border rounded text-[#696969]  bg-[#EAEFFF]'>Paid</button>}
+                        <div className='col-span-2 flex flex-col gap-2 text-center text-sm sm:col-span-1 sm:min-w-44 sm:justify-end'>
+                            {isHistory && item.docId && <button onClick={() => navigate(`/appointment/${item.docId}`)} className='sm:min-w-44 rounded-xl bg-primary py-2 font-semibold text-white hover:bg-primary/90'>Book again</button>}
+                            {!item.docData.isDemo && !item.cancelled && !item.payment && !item.isCompleted && payment !== item._id && <button onClick={() => setPayment(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-primary hover:text-white transition-all duration-300'>Pay Online</button>}
+                            {!item.docData.isDemo && !item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentStripe(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 hover:text-white transition-all duration-300 flex items-center justify-center'><img className='max-w-20 max-h-5' src={assets.stripe_logo} alt="" /></button>}
+                            {!item.docData.isDemo && !item.cancelled && !item.payment && !item.isCompleted && payment === item._id && <button onClick={() => appointmentRazorpay(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-gray-100 hover:text-white transition-all duration-300 flex items-center justify-center'><img className='max-w-20 max-h-5' src={assets.razorpay_logo} alt="" /></button>}
+                            {!item.cancelled && item.payment && !item.isCompleted && <button className='sm:min-w-48 py-2 border border-border rounded text-textMuted bg-primary/5'>Paid</button>}
 
-                            {item.isCompleted && !item.hasReview && <button onClick={() => openReviewModal(item)} className='sm:min-w-48 py-2 border border-blue-500 rounded text-blue-500 hover:bg-blue-50 transition-all'>Rate Doctor</button>}
+                            {item.isCompleted && !item.hasReview && <button onClick={() => openReviewModal(item)} className='sm:min-w-48 py-2 border border-emerald-700 rounded text-emerald-800 hover:bg-emerald-50 transition-all'>Rate Physiotherapist</button>}
                             {item.isCompleted && item.hasReview && <button onClick={() => openReviewModal(item)} className='sm:min-w-48 py-2 border border-green-500 rounded text-green-500 flex items-center justify-center gap-1'>⭐ {item.review?.rating} | Edit</button>}
 
                             {!item.cancelled && !item.isCompleted && <button onClick={() => cancelAppointment(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-red-600 hover:text-white transition-all duration-300'>Cancel appointment</button>}
+                            {!item.cancelled && !item.isCompleted && <button onClick={() => rescheduleAppointment(item._id)} className='text-[#696969] sm:min-w-48 py-2 border rounded hover:bg-primary hover:text-white transition-all duration-300'>Reschedule appointment</button>}
+                            {['Confirmed','On the Way','Arrived'].includes(item.status) && <button onClick={() => verifyArrivalOtp(item._id)} className='sm:min-w-48 py-2 border border-indigo-600 rounded text-indigo-700'>Verify arrival</button>}
+                            {item.isCompleted && !item.patientCompletionAcknowledgedAt && <button onClick={() => acknowledgeCompletion(item._id)} className='sm:min-w-48 py-2 border border-emerald-600 rounded text-emerald-700'>Acknowledge completion</button>}
+                            {['Confirmed','On the Way','Arrived','In Progress'].includes(item.status) && <button onClick={() => setLocationConsent(item._id, !item.patientLocationShared)} className='sm:min-w-48 py-2 border border-slate-400 rounded text-slate-700'>{item.patientLocationShared ? 'Disable location sharing' : 'Enable location sharing'}</button>}
                             {item.cancelled && !item.isCompleted && <button className='sm:min-w-48 py-2 border border-red-500 rounded text-red-500'>Appointment cancelled</button>}
                         </div>
                     </div>
                 ))}
+                {visibleAppointments.length === 0 && <div className='rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center'><p className='font-semibold text-slate-900'>{isHistory ? 'No past appointments yet' : 'No upcoming appointments'}</p><p className='mt-1 text-sm text-slate-500'>{isHistory ? 'Completed and cancelled visits will appear here.' : 'Book a physiotherapist when you are ready to begin.'}</p>{!isHistory && <Link to='/book-appointment' className='mt-4 inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white'>Find a physiotherapist</Link>}</div>}
             </div>
 
             {/* Review Modal */}
@@ -275,6 +402,7 @@ const MyAppointments = () => {
                             >
                                 {reviewLoading ? 'Submitting...' : 'Submit Review'}
                             </button>
+                            {selectedAppointment?.hasReview && <button type='button' onClick={() => reportReview(selectedAppointment)} className='flex-1 py-2 border border-red-300 rounded-lg text-red-700'>Report review</button>}
                         </div>
                     </div>
                 </div>

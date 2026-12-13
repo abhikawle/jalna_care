@@ -1,26 +1,27 @@
 import axios from 'axios';
-import React, { useContext, useEffect } from 'react'
+import { useCallback, useContext, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { AppContext } from '../context/AppContext';
+import { AppContext } from '../context/AppContextContext';
 import { toast } from 'react-toastify';
 
 const Verify = () => {
 
-    const [searchParams, setSearchParams] = useSearchParams()
+    const [searchParams] = useSearchParams()
 
     const success = searchParams.get("success")
     const appointmentId = searchParams.get("appointmentId")
+    const sessionId = searchParams.get("session_id")
 
     const { backendUrl, token } = useContext(AppContext)
 
     const navigate = useNavigate()
 
     // Function to verify stripe payment
-    const verifyStripe = async () => {
+    const verifyStripe = useCallback(async () => {
 
         try {
 
-            const { data } = await axios.post(backendUrl + "/api/user/verifyStripe", { success, appointmentId }, { headers: { token } })
+            const { data } = await axios.post(backendUrl + "/api/user/verifyStripe", { success, appointmentId, sessionId }, { headers: { token } })
 
             if (data.success) {
                 toast.success(data.message)
@@ -35,13 +36,13 @@ const Verify = () => {
             console.log(error)
         }
 
-    }
+    }, [appointmentId, backendUrl, navigate, sessionId, success, token])
 
     useEffect(() => {
-        if (token, appointmentId, success) {
+        if (token && appointmentId && success) {
             verifyStripe()
         }
-    }, [token])
+    }, [appointmentId, success, token, verifyStripe])
 
     return (
         <div className='min-h-[60vh] flex items-center justify-center'>

@@ -1,5 +1,5 @@
 import express from 'express';
-import { loginAdmin, appointmentsAdmin, appointmentCancel, addDoctor, allDoctors, adminDashboard, updateProviderVerification, getPendingProviders } from '../controllers/adminController.js';
+import { loginAdmin, appointmentsAdmin, appointmentCancel, addDoctor, allDoctors, adminDashboard, updateProviderVerification, getPendingProviders, updateAppointmentStatusAdmin } from '../controllers/adminController.js';
 import { changeAvailablity } from '../controllers/doctorController.js';
 import authAdmin from '../middleware/authAdmin.js';
 import upload from '../middleware/multer.js';
@@ -16,5 +16,6 @@ adminRouter.get("/dashboard", authAdmin, adminDashboard)
 // JalnaCare provider verification routes
 adminRouter.get("/pending-providers", authAdmin, getPendingProviders)
 adminRouter.post("/verify-provider", authAdmin, updateProviderVerification)
+adminRouter.post("/update-status", authAdmin, updateAppointmentStatusAdmin)
 
 export default adminRouter;

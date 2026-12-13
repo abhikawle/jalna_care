@@ -2,12 +2,19 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import validator from "validator";
 import crypto from "crypto";
+import mongoose from "mongoose";
 import userModel from "../models/userModel.js";
 import doctorModel from "../models/doctorModel.js";
 import appointmentModel from "../models/appointmentModel.js";
+import slotModel from "../models/slotModel.js";
 import { v2 as cloudinary } from 'cloudinary'
 import stripe from "stripe";
 import razorpay from 'razorpay';
+import { isValidCoordinates, isAddressInsideProviderRadius } from "../utils/geo.js";
+import { calculateAppointmentPrice } from "../utils/appointmentPricing.js";
+import { statusFromLegacyFlags, canTransitionAppointment } from "../utils/appointmentLifecycle.js";
+import { doAppointmentRangesOverlap } from "../utils/appointmentScheduling.js";
+import { createNotification } from "../utils/notifications.js";
 
 // Gateway Initialize
 const stripeInstance = process.env.STRIPE_SECRET_KEY
@@ -21,11 +28,30 @@ const razorpayInstance = (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KE
     })
     : null;
 
+const paymentBreakdown = (amount) => {
+    const total = Number(amount)
+    const platformCommission = Number((total * 0.2).toFixed(2))
+    return {
+        platformCommission,
+        physiotherapistEarnings: Number((total - platformCommission).toFixed(2))
+    }
+}
+
+const markAppointmentPaid = async (appointmentId, userId) => {
+    const appointment = await appointmentModel.findOne({ _id: appointmentId, userId })
+    if (!appointment || appointment.docData?.isDemo) return false
+    await appointmentModel.findByIdAndUpdate(appointmentId, {
+        payment: true,
+        ...paymentBreakdown(appointment.amount)
+    })
+    return true
+}
+
 // API to register user
 const registerUser = async (req, res) => {
 
     try {
-        const { name, email, password } = req.body;
+        const { name, email, password, phone, district, taluka } = req.body;
 
         // checking for all data to register user
         if (!name || !email || !password) {
@@ -42,29 +68,46 @@ const registerUser = async (req, res) => {
             return res.json({ success: false, message: "Please enter a strong password" })
         }
 
+        if (phone && !validator.isMobilePhone(String(phone).trim(), 'en-IN')) {
+            return res.json({ success: false, message: 'Please enter a valid phone number' })
+        }
+        const normalizedEmail = String(email).trim().toLowerCase()
+        const normalizedPhone = phone ? String(phone).trim() : null
+        const existingUser = await userModel.findOne({
+            $or: [
+                { email: normalizedEmail },
+                ...(normalizedPhone ? [{ phone: normalizedPhone }] : [])
+            ]
+        })
+        if (existingUser) {
+            return res.status(409).json({ success: false, message: 'An account with this email or phone number already exists.' })
+        }
+
         // hashing user password
         const salt = await bcrypt.genSalt(10); // the more no. round the more time it will take
         const hashedPassword = await bcrypt.hash(password, salt)
 
         const userData = {
             name,
-            email,
+            email: normalizedEmail,
             password: hashedPassword,
+            ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+            ...(district ? { district } : {}),
+            ...(taluka ? { taluka } : {}),
         }
 
         const newUser = new userModel(userData)
         const user = await newUser.save()
-        console.log('=== REGISTER: Signing token ===')
-        console.log('Secret:', process.env.JWT_SECRET)
-        console.log('Secret length:', process.env.JWT_SECRET ? process.env.JWT_SECRET.length : 0)
-        const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET)
-        console.log('Token created:', token)
+        const token = jwt.sign({ id: user._id, role: 'patient' }, process.env.JWT_SECRET, { expiresIn: '1h' })
 
         res.json({ success: true, token })
 
     } catch (error) {
         console.log(error)
-        res.json({ success: false, message: error.message })
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message: error.statusCode ? error.message : 'Unable to submit the appointment request.'
+        })
     }
 }
 
@@ -78,15 +121,14 @@ const loginUser = async (req, res) => {
         if (!user) {
             return res.json({ success: false, message: "User does not exist" })
         }
+        if (user.deactivated) {
+            return res.status(403).json({ success: false, message: 'This account is deactivated.' })
+        }
 
         const isMatch = await bcrypt.compare(password, user.password)
 
         if (isMatch) {
-            console.log('=== LOGIN: Signing token ===')
-            console.log('Secret:', process.env.JWT_SECRET)
-            console.log('Secret length:', process.env.JWT_SECRET ? process.env.JWT_SECRET.length : 0)
-            const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET)
-            console.log('Token created:', token)
+            const token = jwt.sign({ id: user._id, role: 'patient' }, process.env.JWT_SECRET, { expiresIn: '1h' })
             res.json({ success: true, token })
         }
         else {
@@ -118,14 +160,14 @@ const updateProfile = async (req, res) => {
 
     try {
 
-        const { userId, name, phone, address, dob, gender, taluka, village, language, notificationsEnabled } = req.body
+        const { userId, name, phone, address, dob, gender, district, taluka, village, language, notificationsEnabled } = req.body
         const imageFile = req.file
 
         if (!name || !phone || !dob || !gender) {
             return res.json({ success: false, message: "Data Missing" })
         }
 
-        await userModel.findByIdAndUpdate(userId, { name, phone, address: JSON.parse(address), dob, gender, taluka, village, language, notificationsEnabled })
+        await userModel.findByIdAndUpdate(userId, { name, phone, address: JSON.parse(address), dob, gender, district, taluka, village, language, notificationsEnabled })
 
         if (imageFile) {
 
@@ -149,72 +191,200 @@ const bookAppointment = async (req, res) => {
 
     try {
 
-        const { userId, docId, slotDate, slotTime, consultationType = 'in-clinic', isUrgent = false, patientAddress = null } = req.body
-        const docData = await doctorModel.findById(docId).select("-password")
-
-        if (!docData.available) {
-            return res.json({ success: false, message: 'Doctor Not Available' })
-        }
-
-        // Validate consultation type matches provider capabilities
-        if (consultationType !== 'in-clinic' && (!docData.consultationModes || !docData.consultationModes.includes(consultationType))) {
-            return res.json({ success: false, message: 'This consultation type is not available' })
-        }
-
-        if (consultationType === 'home-visit' && !docData.homeVisitAvailable) {
-            return res.json({ success: false, message: 'Home visits are not available with this provider' })
-        }
-
-        if (consultationType === 'home-visit' && (!patientAddress || !patientAddress.line1 || !patientAddress.taluka || !patientAddress.village)) {
-            return res.json({ success: false, message: 'Patient address is required for a home visit' })
-        }
-
-        // Validate same-day is only booked if provider supports it
-        if (isUrgent && !docData.sameDayAvailable) {
-            return res.json({ success: false, message: 'Same-day appointments not available with this provider' })
-        }
-
-        let slots_booked = docData.slots_booked
-
-        // checking for slot availablity 
-        if (slots_booked[slotDate]) {
-            if (slots_booked[slotDate].includes(slotTime)) {
-                return res.json({ success: false, message: 'Slot Not Available' })
-            }
-            else {
-                slots_booked[slotDate].push(slotTime)
-            }
-        } else {
-            slots_booked[slotDate] = []
-            slots_booked[slotDate].push(slotTime)
-        }
-
-        const userData = await userModel.findById(userId).select("-password")
-
-        delete docData.slots_booked
-
-        const appointmentData = {
+        const {
             userId,
             docId,
-            userData,
-            docData,
-            amount: consultationType === 'home-visit' ? docData.fees + (docData.homeVisitFee || 0) : docData.fees,
-            slotTime,
             slotDate,
-            consultationType,
-            isUrgent,
-            patientAddress: consultationType === 'home-visit' ? patientAddress : null,
-            homeVisitFee: consultationType === 'home-visit' ? (docData.homeVisitFee || 0) : 0,
-            date: Date.now()
+            slotTime,
+            consultationType = 'in-clinic',
+            isUrgent = false,
+            patientAddress = null,
+            familyMember = null,
+            healthConcern = '',
+            landmark = '',
+            visitInstructions = '',
+            treatmentType = '',
+            treatmentDurationMinutes = 30,
+            travelCharge = 0,
+            additionalCharges = 0
+        } = req.body
+        const parsedSlotDate = typeof slotDate === 'string' ? new Date(`${slotDate}T00:00:00.000Z`) : null
+        const dateMatches = parsedSlotDate && !Number.isNaN(parsedSlotDate.getTime()) &&
+            parsedSlotDate.toISOString().slice(0, 10) === slotDate
+        const timeMatches = typeof slotTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slotTime)
+        if (typeof docId !== 'string' || !/^[a-f\d]{24}$/i.test(docId) || !dateMatches || !timeMatches || !['in-clinic', 'video', 'home-visit', 'same-day'].includes(consultationType)) {
+            return res.status(400).json({ success: false, message: 'Select a valid physiotherapist, date, time, and consultation type.' })
+        }
+        const appointmentStart = new Date(`${slotDate}T${slotTime}:00`)
+        if (Number.isNaN(appointmentStart.getTime()) || appointmentStart.getTime() <= Date.now()) {
+            return res.status(400).json({ success: false, message: 'Appointment date and time must be in the future.' })
         }
 
-        const newAppointment = new appointmentModel(appointmentData)
-        await newAppointment.save()
+        const [docData, userData] = await Promise.all([
+            doctorModel.findOne({
+                _id: docId,
+                $or: [
+                    { verificationStatus: 'verified', isVerified: true },
+                    { verificationStatus: 'Approved', isVerified: true }
+                ],
+                active: { $ne: false },
+                isDemo: { $ne: true }
+            }).select('-password -email -clinicLicenseNumber -rejectionReason -reviews -location'),
+            userModel.findById(userId).select('-password'),
+        ])
+        if (!docData) return res.status(404).json({ success: false, message: 'Verified physiotherapist not found.' })
+        if (!userData) return res.status(401).json({ success: false, message: 'Patient account not found. Please sign in again.' })
+        if (!docData.available) return res.status(409).json({ success: false, message: 'Physiotherapist is not currently available.' })
 
-        // save new slots data in docData
-        await doctorModel.findByIdAndUpdate(docId, { slots_booked })
+        const consultationModes = docData.consultationModes || []
+        const serviceAvailable = consultationType === 'home-visit'
+            ? docData.homeVisitAvailable === true
+            : consultationType === 'same-day'
+                ? docData.sameDayAvailable === true
+                : consultationModes.includes(consultationType)
+        if (!serviceAvailable) {
+            return res.status(400).json({ success: false, message: 'This consultation type is not available.' })
+        }
+        if (consultationType === 'home-visit' && (!patientAddress?.line1?.trim() || !patientAddress?.taluka?.trim() || !patientAddress?.village?.trim())) {
+            return res.status(400).json({ success: false, message: 'Patient address is required for a home visit.' })
+        }
+        if (consultationType === 'home-visit') {
+            if (!isValidCoordinates(patientAddress?.latitude, patientAddress?.longitude)) {
+                return res.status(400).json({ success: false, message: 'Patient latitude and longitude are required for a home visit.' })
+            }
+            if (!isValidCoordinates(docData.latitude, docData.longitude)) {
+                return res.status(400).json({ success: false, message: 'Physiotherapist location is not configured for home visits.' })
+            }
+            const providerRadiusMeters = Number(docData.serviceRadius || 15) * 1000
+            if (!isAddressInsideProviderRadius(
+                patientAddress.latitude,
+                patientAddress.longitude,
+                docData.latitude,
+                docData.longitude,
+                providerRadiusMeters
+            )) {
+                return res.status(400).json({ success: false, message: 'The patient address is outside this physiotherapist service area.' })
+            }
+        }
+        if (isUrgent && (consultationType !== 'same-day' || !docData.sameDayAvailable)) {
+            return res.status(400).json({ success: false, message: 'Same-day appointments are not available with this provider.' })
+        }
 
-        res.json({ success: true, message: 'Appointment Booked', appointmentId: newAppointment._id })
+        const slotConsultationType = consultationType === 'video'
+            ? 'video'
+            : consultationType === 'same-day'
+                ? 'same-day'
+                : 'in-clinic'
+        if (!Number.isInteger(Number(treatmentDurationMinutes)) || Number(treatmentDurationMinutes) < 15) {
+            return res.status(400).json({ success: false, message: 'Treatment duration must be at least 15 minutes.' })
+        }
+
+        let price
+        try {
+            price = calculateAppointmentPrice({
+                consultationFee: docData.fees,
+                homeVisitFee: consultationType === 'home-visit' ? docData.homeVisitFee : 0,
+                travelCharge,
+                additionalCharges,
+                consultationType
+            })
+        } catch (error) {
+            return res.status(400).json({ success: false, message: error.message })
+        }
+
+        const session = await mongoose.startSession()
+        let newAppointment
+        try {
+            await session.withTransaction(async () => {
+                const bookedSlot = await slotModel.findOneAndUpdate(
+                    { docId, date: slotDate, time: slotTime, consultationType: slotConsultationType, isBooked: false },
+                    { $set: { isBooked: true, bookedBy: userId, updatedAt: Date.now() } },
+                    { new: true, session }
+                )
+                if (!bookedSlot) {
+                    const conflict = new Error('That appointment slot is no longer available. Please choose another time.')
+                    conflict.statusCode = 409
+                    throw conflict
+                }
+
+                const doctorSnapshot = docData.toObject()
+                delete doctorSnapshot.slots_booked
+                const [year, month, day] = slotDate.split('-').map(Number)
+                const legacySlotDate = `${day}_${month}_${year}`
+                const existingAppointments = await appointmentModel.find(
+                    { docId, slotDate: legacySlotDate, cancelled: false },
+                    null,
+                    { session }
+                )
+                const overlapping = existingAppointments.some((appointment) =>
+                    doAppointmentRangesOverlap(
+                        slotTime,
+                        Number(treatmentDurationMinutes),
+                        appointment.slotTime,
+                        Number(appointment.treatmentDurationMinutes || 30)
+                    )
+                )
+                if (overlapping) {
+                    const conflict = new Error('That appointment overlaps an existing booking. Please choose another time.')
+                    conflict.statusCode = 409
+                    throw conflict
+                }
+                const appointmentData = {
+                    userId,
+                    docId,
+                    slotId: String(bookedSlot._id),
+                    userData,
+                    docData: doctorSnapshot,
+                    amount: price.totalAmount,
+                    consultationCharges: price.consultationCharges,
+                    travelCharges: price.travelCharges,
+                    additionalCharges: price.additionalCharges,
+                    totalAmount: price.totalAmount,
+                    slotTime,
+                    slotDate: legacySlotDate,
+                    consultationType,
+                    isUrgent: consultationType === 'same-day' && isUrgent === true,
+                    patientAddress: consultationType === 'home-visit' ? patientAddress : null,
+                    homeVisitFee: consultationType === 'home-visit' ? (docData.homeVisitFee || 0) : 0,
+                    familyMember: familyMember && typeof familyMember === 'object' ? familyMember : null,
+                    healthConcern: String(healthConcern || '').trim().slice(0, 1000),
+                    landmark: String(landmark || '').trim().slice(0, 300),
+                    visitInstructions: String(visitInstructions || '').trim().slice(0, 1000),
+                    treatmentType: String(treatmentType || '').trim().slice(0, 200),
+                    treatmentDurationMinutes: Number(treatmentDurationMinutes),
+                    status: 'Requested',
+                    statusHistory: [{
+                        status: 'Requested',
+                        changedByRole: 'patient',
+                        changedById: String(userId),
+                        reason: 'Appointment booking requested',
+                        changedAt: new Date()
+                    }],
+                    date: Date.now()
+                }
+
+                newAppointment = await appointmentModel.create([appointmentData], { session }).then((appointments) => appointments[0])
+            })
+            await createNotification({
+                recipientRole: 'patient',
+                recipientId: String(userId),
+                type: 'appointment-requested',
+                title: 'Appointment requested',
+                message: 'Your physiotherapy appointment request was submitted.',
+                dedupeKey: `appointment-requested:${newAppointment._id}`
+            })
+            await createNotification({
+                recipientRole: 'doctor',
+                recipientId: String(docId),
+                type: 'appointment-requested',
+                title: 'New appointment request',
+                message: 'A patient has requested an appointment.',
+                dedupeKey: `doctor-appointment-requested:${newAppointment._id}`
+            })
+            return res.json({ success: true, message: 'Appointment request submitted.', appointmentId: newAppointment._id })
+        } finally {
+            await session.endSession()
+        }
 
     } catch (error) {
         console.log(error)
@@ -228,31 +398,170 @@ const cancelAppointment = async (req, res) => {
     try {
 
         const { userId, appointmentId } = req.body
-        const appointmentData = await appointmentModel.findById(appointmentId)
-
-        // verify appointment user 
-        if (appointmentData.userId !== userId) {
-            return res.json({ success: false, message: 'Unauthorized action' })
+        const appointmentData = await appointmentModel.findOneAndUpdate(
+            { _id: appointmentId, userId, cancelled: false },
+            {
+                $set: { cancelled: true, status: 'Cancelled' },
+                $push: {
+                    statusHistory: {
+                        status: 'Cancelled',
+                        changedByRole: 'patient',
+                        changedById: String(userId),
+                        reason: 'Cancelled by patient',
+                        changedAt: new Date()
+                    }
+                }
+            },
+            { new: false }
+        )
+        if (!appointmentData) {
+            return res.status(404).json({ success: false, message: 'Appointment not found or already cancelled.' })
         }
 
-        await appointmentModel.findByIdAndUpdate(appointmentId, { cancelled: true })
+        if (appointmentData.slotId) {
+            await slotModel.updateOne(
+                { _id: appointmentData.slotId, bookedBy: userId },
+                { $set: { isBooked: false, bookedBy: null, updatedAt: Date.now() } }
+            )
+        }
 
-        // releasing doctor slot 
-        const { docId, slotDate, slotTime } = appointmentData
+        const doctorData = await doctorModel.findById(appointmentData.docId).select('slots_booked')
+        if (doctorData?.slots_booked?.[appointmentData.slotDate]) {
+            doctorData.slots_booked[appointmentData.slotDate] = doctorData.slots_booked[appointmentData.slotDate].filter((time) => time !== appointmentData.slotTime)
+            await doctorModel.findByIdAndUpdate(appointmentData.docId, { slots_booked: doctorData.slots_booked })
+        }
 
-        const doctorData = await doctorModel.findById(docId)
-
-        let slots_booked = doctorData.slots_booked
-
-        slots_booked[slotDate] = slots_booked[slotDate].filter(e => e !== slotTime)
-
-        await doctorModel.findByIdAndUpdate(docId, { slots_booked })
-
-        res.json({ success: true, message: 'Appointment Cancelled' })
+        return res.json({ success: true, message: 'Appointment cancelled.' })
 
     } catch (error) {
         console.log(error)
         res.json({ success: false, message: error.message })
+    }
+}
+
+// API to reschedule an appointment
+const rescheduleAppointment = async (req, res) => {
+    try {
+        const { userId, appointmentId, slotDate, slotTime } = req.body
+        if (!appointmentId || !slotDate || !slotTime) {
+            return res.status(400).json({ success: false, message: 'Appointment, date and time are required.' })
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(slotDate) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slotTime)) {
+            return res.status(400).json({ success: false, message: 'Select a valid future date and time.' })
+        }
+        const nextStart = new Date(`${slotDate}T${slotTime}:00`)
+        if (Number.isNaN(nextStart.getTime()) || nextStart.getTime() <= Date.now()) {
+            return res.status(400).json({ success: false, message: 'Rescheduled appointment date and time must be in the future.' })
+        }
+
+        const original = await appointmentModel.findOne({ _id: appointmentId, userId, cancelled: false })
+        if (!original) {
+            return res.status(404).json({ success: false, message: 'Appointment not found or already cancelled.' })
+        }
+        const currentStatus = statusFromLegacyFlags(original)
+        if (!canTransitionAppointment(currentStatus, 'Rescheduled', 'patient')) {
+            return res.status(409).json({ success: false, message: `Appointment cannot be rescheduled from ${currentStatus}.` })
+        }
+
+        const slotConsultationType = original.consultationType === 'video'
+            ? 'video'
+            : original.consultationType === 'same-day'
+                ? 'same-day'
+                : 'in-clinic'
+
+        const session = await mongoose.startSession()
+        let replacement
+        try {
+            await session.withTransaction(async () => {
+                const newSlot = await slotModel.findOneAndUpdate(
+                    { docId: original.docId, date: slotDate, time: slotTime, consultationType: slotConsultationType, isBooked: false },
+                    { $set: { isBooked: true, bookedBy: userId, updatedAt: Date.now() } },
+                    { new: true, session }
+                )
+                if (!newSlot) {
+                    const conflict = new Error('The selected reschedule slot is no longer available.')
+                    conflict.statusCode = 409
+                    throw conflict
+                }
+
+                const replacementSlotDate = `${slotDate.split('-')[2]}_${Number(slotDate.split('-')[1])}_${slotDate.split('-')[0]}`
+                const existingAppointments = await appointmentModel.find(
+                    { _id: { $ne: original._id }, docId: original.docId, slotDate: replacementSlotDate, cancelled: false },
+                    null,
+                    { session }
+                )
+                if (existingAppointments.some((appointment) =>
+                    doAppointmentRangesOverlap(
+                        slotTime,
+                        Number(original.treatmentDurationMinutes || 30),
+                        appointment.slotTime,
+                        Number(appointment.treatmentDurationMinutes || 30)
+                    )
+                )) {
+                    const conflict = new Error('The selected reschedule time overlaps an existing booking.')
+                    conflict.statusCode = 409
+                    throw conflict
+                }
+
+                const replacementData = original.toObject()
+                delete replacementData._id
+                delete replacementData.__v
+                replacementData.slotId = String(newSlot._id)
+                replacementData.slotDate = `${slotDate.split('-')[2]}_${Number(slotDate.split('-')[1])}_${slotDate.split('-')[0]}`
+                replacementData.slotTime = slotTime
+                replacementData.cancelled = false
+                replacementData.isCompleted = false
+                replacementData.hasReview = false
+                replacementData.review = {}
+                replacementData.status = 'Requested'
+                replacementData.rescheduledFrom = String(original._id)
+                replacementData.rescheduledTo = null
+                replacementData.date = Date.now()
+                replacementData.statusHistory = [{
+                    status: 'Requested',
+                    changedByRole: 'patient',
+                    changedById: String(userId),
+                    reason: 'Appointment rescheduled',
+                    changedAt: new Date()
+                }]
+
+                replacement = await appointmentModel.create([replacementData], { session }).then((appointments) => appointments[0])
+
+                await appointmentModel.updateOne(
+                    { _id: original._id, userId },
+                    {
+                        $set: { cancelled: true, status: 'Rescheduled', rescheduledTo: String(replacement._id) },
+                        $push: {
+                            statusHistory: {
+                                status: 'Rescheduled',
+                                changedByRole: 'patient',
+                                changedById: String(userId),
+                                reason: 'Patient rescheduled the appointment',
+                                changedAt: new Date()
+                            }
+                        }
+                    },
+                    { session }
+                )
+
+                if (original.slotId) {
+                    await slotModel.updateOne(
+                        { _id: original.slotId, docId: original.docId, bookedBy: userId },
+                        { $set: { isBooked: false, bookedBy: null, updatedAt: Date.now() } },
+                        { session }
+                    )
+                }
+            })
+            return res.json({ success: true, message: 'Appointment rescheduled.', appointmentId: replacement._id })
+        } finally {
+            await session.endSession()
+        }
+    } catch (error) {
+        console.log(error)
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message: error.statusCode ? error.message : 'Unable to reschedule the appointment.'
+        })
     }
 }
 
@@ -292,10 +601,13 @@ const paymentRazorpay = async (req, res) => {
         }
 
         const { appointmentId } = req.body
-        const appointmentData = await appointmentModel.findById(appointmentId)
+        const appointmentData = await appointmentModel.findOne({ _id: appointmentId, userId: req.body.userId })
 
         if (!appointmentData || appointmentData.cancelled) {
             return res.json({ success: false, message: 'Appointment Cancelled or not found' })
+        }
+        if (appointmentData.docData?.isDemo) {
+            return res.json({ success: false, message: 'Payments are disabled for demo-provider appointments.' })
         }
 
         // creating options for razorpay payment
@@ -346,7 +658,8 @@ const verifyRazorpay = async (req, res) => {
         const orderInfo = await razorpayInstance.orders.fetch(razorpay_order_id)
 
         if (orderInfo && orderInfo.status === 'paid') {
-            await appointmentModel.findByIdAndUpdate(orderInfo.receipt, { payment: true })
+            const paymentRecorded = await markAppointmentPaid(orderInfo.receipt, req.body.userId)
+            if (!paymentRecorded) return res.json({ success: false, message: 'Appointment not found' })
             return res.json({ success: true, message: 'Payment Successful' })
         }
 
@@ -368,10 +681,13 @@ const paymentStripe = async (req, res) => {
         const { appointmentId } = req.body
         const { origin } = req.headers
 
-        const appointmentData = await appointmentModel.findById(appointmentId)
+        const appointmentData = await appointmentModel.findOne({ _id: appointmentId, userId: req.body.userId })
 
         if (!appointmentData || appointmentData.cancelled) {
             return res.json({ success: false, message: 'Appointment Cancelled or not found' })
+        }
+        if (appointmentData.docData?.isDemo) {
+            return res.json({ success: false, message: 'Payments are disabled for demo-provider appointments.' })
         }
 
         const currency = process.env.CURRENCY.toLocaleLowerCase()
@@ -388,8 +704,9 @@ const paymentStripe = async (req, res) => {
         }]
 
         const session = await stripeInstance.checkout.sessions.create({
-            success_url: `${origin}/verify?success=true&appointmentId=${appointmentData._id}`,
+            success_url: `${origin}/verify?success=true&appointmentId=${appointmentData._id}&session_id={CHECKOUT_SESSION_ID}`,
             cancel_url: `${origin}/verify?success=false&appointmentId=${appointmentData._id}`,
+            client_reference_id: String(appointmentData._id),
             line_items: line_items,
             mode: 'payment',
         })
@@ -405,10 +722,17 @@ const paymentStripe = async (req, res) => {
 const verifyStripe = async (req, res) => {
     try {
 
-        const { appointmentId, success } = req.body
+        const { appointmentId, success, sessionId } = req.body
 
-        if (success === "true") {
-            await appointmentModel.findByIdAndUpdate(appointmentId, { payment: true })
+        if (success === "true" && sessionId && stripeInstance) {
+            const session = await stripeInstance.checkout.sessions.retrieve(sessionId)
+            const appointment = await appointmentModel.findOne({ _id: appointmentId, userId: req.body.userId })
+            const expectedAmount = appointment ? Math.round(appointment.amount * 100) : null
+            if (!appointment || appointment.docData?.isDemo || session.payment_status !== 'paid' || session.client_reference_id !== String(appointmentId) || session.amount_total !== expectedAmount) {
+                return res.json({ success: false, message: 'Payment could not be verified' })
+            }
+            const paymentRecorded = await markAppointmentPaid(appointmentId, req.body.userId)
+            if (!paymentRecorded) return res.json({ success: false, message: 'Appointment not found' })
             return res.json({ success: true, message: 'Payment Successful' })
         }
 
@@ -424,9 +748,9 @@ const verifyStripe = async (req, res) => {
 // API to add patient review for a provider
 const addReview = async (req, res) => {
     try {
-        const { userId, docId, rating, comment } = req.body
+        const { userId, docId, appointmentId, rating, comment } = req.body
 
-        if (!userId || !docId || !rating) {
+        if (!userId || !docId || !appointmentId || !rating) {
             return res.json({ success: false, message: 'Missing review details' })
         }
 
@@ -436,13 +760,15 @@ const addReview = async (req, res) => {
         }
 
         const appointmentExists = await appointmentModel.findOne({
+            _id: appointmentId,
             userId,
             docId,
-            $or: [{ payment: true }, { isCompleted: true }]
+            isCompleted: true,
+            cancelled: false
         })
 
         if (!appointmentExists) {
-            return res.json({ success: false, message: 'You can only review a doctor after booking with them.' })
+            return res.json({ success: false, message: 'You can only review a physiotherapist after booking with them.' })
         }
 
         const doctor = await doctorModel.findById(docId)
@@ -523,5 +849,6 @@ export {
     paymentStripe,
     verifyStripe,
     addReview,
-    getDoctorReviews
+    getDoctorReviews,
+    rescheduleAppointment
 }

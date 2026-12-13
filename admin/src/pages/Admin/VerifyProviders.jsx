@@ -1,8 +1,8 @@
-import React, { useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { toast } from 'react-toastify'
 import axios from 'axios'
-import { AdminContext } from '../../context/AdminContext'
-import { AppContext } from '../../context/AppContext'
+import { AdminContext } from '../../context/AdminContextContext'
+import { AppContext } from '../../context/AppContextContext'
 
 const VerifyProviders = () => {
 
@@ -16,7 +16,7 @@ const VerifyProviders = () => {
     const { backendUrl } = useContext(AppContext)
 
     // Fetch pending providers
-    const fetchPendingProviders = async () => {
+    const fetchPendingProviders = useCallback(async () => {
         try {
             const { data } = await axios.get(backendUrl + '/api/admin/pending-providers', { headers: { aToken } })
             if (data.success) {
@@ -26,10 +26,10 @@ const VerifyProviders = () => {
             console.log(error)
             toast.error(error.message)
         }
-    }
+    }, [aToken, backendUrl])
 
     // Fetch all doctors for filter view
-    const fetchAllProviders = async () => {
+    const fetchAllProviders = useCallback(async () => {
         try {
             const { data } = await axios.get(backendUrl + '/api/admin/all-doctors', { headers: { aToken } })
             if (data.success) {
@@ -38,7 +38,7 @@ const VerifyProviders = () => {
         } catch (error) {
             console.log(error)
         }
-    }
+    }, [aToken, backendUrl])
 
     // Update verification status
     const handleVerifyProvider = async (docId, status) => {
@@ -72,10 +72,12 @@ const VerifyProviders = () => {
             fetchPendingProviders()
             fetchAllProviders()
         }
-    }, [aToken])
+    }, [aToken, fetchAllProviders, fetchPendingProviders])
 
     const getDisplayProviders = () => {
         if (filterStatus === 'pending') return pendingProviders
+        if (filterStatus === 'verified') return allProviders.filter(p => p.verificationStatus === 'verified' || p.verificationStatus === 'Approved')
+        if (filterStatus === 'under-review') return allProviders.filter(p => ['Under Review','Additional Information Required'].includes(p.verificationStatus))
         return allProviders.filter(p => p.verificationStatus === filterStatus)
     }
 
@@ -110,6 +112,12 @@ const VerifyProviders = () => {
                     className={`px-4 py-2 rounded font-medium transition ${filterStatus === 'suspended' ? 'bg-yellow-500 text-white' : 'bg-gray-200 text-gray-800'}`}
                 >
                     Suspended
+                </button>
+                <button
+                    onClick={() => setFilterStatus('under-review')}
+                    className={`px-4 py-2 rounded font-medium transition ${filterStatus === 'under-review' ? 'bg-indigo-500 text-white' : 'bg-gray-200 text-gray-800'}`}
+                >
+                    Under Review
                 </button>
             </div>
 
@@ -168,6 +176,18 @@ const VerifyProviders = () => {
                                             className='bg-yellow-500 text-white px-4 py-2 rounded hover:bg-yellow-600 transition text-sm font-medium'
                                         >
                                             Suspend
+                                        </button>}
+                                        {filterStatus === 'pending' && <button
+                                            onClick={() => handleVerifyProvider(provider._id, 'Under Review')}
+                                            className='bg-indigo-500 text-white px-4 py-2 rounded hover:bg-indigo-600 transition text-sm font-medium'
+                                        >
+                                            Under Review
+                                        </button>}
+                                        {(filterStatus === 'pending' || filterStatus === 'under-review') && <button
+                                            onClick={() => handleVerifyProvider(provider._id, 'Additional Information Required')}
+                                            className='bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 transition text-sm font-medium'
+                                        >
+                                            Request Info
                                         </button>}
                                     </div>
                                 )}

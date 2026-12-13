@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { DoctorContext } from '../../context/DoctorContext'
+import { DoctorContext } from '../../context/DoctorContextContext'
 
 const DoctorPatients = () => {
   const { dToken, appointments, getAppointments } = useContext(DoctorContext)
@@ -7,7 +7,7 @@ const DoctorPatients = () => {
 
   useEffect(() => {
     if (dToken) getAppointments()
-  }, [dToken])
+  }, [dToken, getAppointments])
 
   const patients = useMemo(() => {
     const grouped = new Map()

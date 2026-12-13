@@ -12,7 +12,7 @@ const getPendingReviews = async (req, res) => {
         const pendingReviews = appointments.map(apt => ({
             appointmentId: apt._id,
             docId: apt.docId,
-            docName: apt.docData?.name || 'Unknown Doctor',
+            docName: apt.docData?.name || 'Unknown Physiotherapist',
             userName: apt.review.comment ? apt.userData?.name || 'Anonymous' : 'Anonymous',
             rating: apt.review.rating,
             comment: apt.review.comment,
@@ -38,7 +38,7 @@ const getFlaggedReviews = async (req, res) => {
         const flaggedReviews = appointments.map(apt => ({
             appointmentId: apt._id,
             docId: apt.docId,
-            docName: apt.docData?.name || 'Unknown Doctor',
+            docName: apt.docData?.name || 'Unknown Physiotherapist',
             userName: apt.userData?.name || 'Anonymous',
             rating: apt.review.rating,
             comment: apt.review.comment,

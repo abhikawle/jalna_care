@@ -1,62 +1,144 @@
-import React, { useContext, useEffect, useState } from 'react'
-import { AppContext } from '../context/AppContext'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import axios from 'axios'
+import { AppContext } from '../context/AppContextContext'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { specialityData } from '../assets/assets'
+import PageHeader from '../components/PageHeader'
+import DoctorCard from '../components/DoctorCard'
 
 const normalizeSpeciality = (value = '') => value.toLowerCase().replace(/\s+/g, ' ').trim();
-const specialityOptions = ['Physiotherapist', 'General physician', 'Gynecologist', 'Dermatologist', 'Pediatricians', 'Neurologist', 'Gastroenterologist']
-
+const legacyDistrictNames = {
+  'chhatrapati sambhajinagar': ['aurangabad'],
+  dharashiv: ['osmanabad'],
+  ahilyanagar: ['ahmednagar']
+}
+const matchesDistrict = (doctor, district) => {
+  const doctorDistrict = (doctor.district || doctor.address?.district || doctor.address?.city || '').toLowerCase()
+  const selectedDistrict = district.toLowerCase()
+  return doctorDistrict === selectedDistrict || (legacyDistrictNames[selectedDistrict] || []).includes(doctorDistrict)
+}
+const specialityOptions = specialityData.map(({ speciality }) => speciality)
 const Doctors = () => {
 
   const { speciality } = useParams()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
-  const careNeed = searchParams.get('care')
+  const careNeed = searchParams.get('care') || (location.pathname === '/home-visit' ? 'home-visit' : '')
   const queryParam = searchParams.get('query') || ''
-  const talukaParam = searchParams.get('taluka') || 'All'
+  const districtParam = searchParams.get('district') || searchParams.get('taluka') || 'All'
+  const talukaParam = searchParams.get('taluka') || ''
+  const consultationParam = searchParams.get('consultation')
+  const nearbyRoute = location.pathname === '/nearby'
+  const bookingMode = location.pathname === '/book-appointment'
 
   const [filterDoc, setFilterDoc] = useState([])
+  const [nearbyDoctors, setNearbyDoctors] = useState([])
+  const [generalPhysiotherapists, setGeneralPhysiotherapists] = useState([])
   const [showFilter, setShowFilter] = useState(false)
   const [sortBy, setSortBy] = useState('rating')
   const [searchTerm, setSearchTerm] = useState(queryParam)
-  const [selectedArea, setSelectedArea] = useState(talukaParam)
-  const [consultationFilter, setConsultationFilter] = useState('all')
+  const [selectedDistrict, setSelectedDistrict] = useState(districtParam)
+  const [selectedTaluka, setSelectedTaluka] = useState(talukaParam)
+  const [consultationFilter, setConsultationFilter] = useState(['in-clinic', 'video', 'home-visit'].includes(consultationParam) ? consultationParam : careNeed === 'home-visit' ? 'home-visit' : 'all')
+  const [genderFilter, setGenderFilter] = useState('all')
+  const [languageFilter, setLanguageFilter] = useState('all')
+  const [availabilityFilter, setAvailabilityFilter] = useState('all')
+  const [minimumExperience, setMinimumExperience] = useState('')
   const [nearbyOnly, setNearbyOnly] = useState(false)
   const [patientLocation, setPatientLocation] = useState(null)
+  const [nearbyLoading, setNearbyLoading] = useState(false)
+  const [nearbyError, setNearbyError] = useState(false)
   const [locationMessage, setLocationMessage] = useState('')
+  const autoLocationRequested = useRef(false)
   const navigate = useNavigate();
 
-  const { doctors } = useContext(AppContext)
+  const { doctors, districts, talukas, backendUrl, token } = useContext(AppContext)
+  const displayedProviders = filterDoc
 
-  const requestNearbyDoctors = () => {
-    if (!navigator.geolocation) return setLocationMessage('Location is not supported by this browser.')
+  const searchNearbyDoctors = useCallback(async () => {
+    if (!patientLocation) return
+    setNearbyLoading(true)
+    setNearbyError(false)
+    try {
+      const { data } = await axios.post(`${backendUrl}/api/doctor/search`, {
+        latitude: patientLocation.latitude,
+        longitude: patientLocation.longitude,
+        query: searchTerm.trim(),
+        speciality: speciality || '',
+        district: selectedDistrict === 'All' ? '' : selectedDistrict,
+        taluka: selectedTaluka,
+        gender: genderFilter === 'all' ? '' : genderFilter,
+        language: languageFilter === 'all' ? '' : languageFilter,
+        availability: availabilityFilter,
+        minExperience: minimumExperience,
+        homeVisitOnly: consultationFilter === 'home-visit' || careNeed === 'home-visit',
+        clinicVisitOnly: consultationFilter === 'in-clinic',
+        sortBy,
+        page: 1,
+        limit: 100
+      }, { headers: { token } })
+      if (!data.success) throw new Error(data.message || 'Nearby search failed.')
+      setNearbyDoctors(data.providers || [])
+      setLocationMessage(data.providers?.length
+        ? `Found ${data.providers.length} physiotherapist${data.providers.length === 1 ? '' : 's'} within 15 km.`
+        : 'No verified physiotherapists were found within 15 km.')
+    } catch (error) {
+      setNearbyDoctors([])
+      setLocationMessage(error.response?.data?.message || error.message || 'Nearby search failed. Choose your district instead.')
+      setNearbyError(true)
+    } finally {
+      setNearbyLoading(false)
+    }
+  }, [backendUrl, careNeed, consultationFilter, genderFilter, languageFilter, availabilityFilter, minimumExperience, patientLocation, searchTerm, selectedDistrict, selectedTaluka, sortBy, speciality, token])
+
+  useEffect(() => {
+    if (!nearbyOnly || !patientLocation) return undefined
+    const timeoutId = window.setTimeout(searchNearbyDoctors, 250)
+    return () => window.clearTimeout(timeoutId)
+  }, [nearbyOnly, patientLocation, searchNearbyDoctors])
+
+  const requestNearbyDoctors = useCallback(() => {
+    if (!navigator.geolocation) {
+      setLocationMessage('Live location is not supported. Choose your district instead.')
+      setSortBy('rating')
+      return
+    }
+
+    setNearbyOnly(false)
+    setSortBy('distance')
+    setPatientLocation(null)
+    setNearbyDoctors([])
     setLocationMessage('Requesting your location...')
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        setPatientLocation({ latitude: coords.latitude, longitude: coords.longitude })
-        setNearbyOnly(true)
-        setLocationMessage('Showing doctors within their service radius.')
+          setPatientLocation({ latitude: coords.latitude, longitude: coords.longitude })
+          setNearbyOnly(true)
       },
-      () => setLocationMessage('Allow location access to find nearby doctors.'),
-      { enableHighAccuracy: true, timeout: 10000 }
+      (error) => {
+        setNearbyLoading(false)
+        setSortBy('rating')
+        const message = error.code === error.PERMISSION_DENIED
+          ? 'Allow location access in your browser, or choose your district instead.'
+          : error.code === error.TIMEOUT
+            ? 'Location took too long. Please try again or choose your district.'
+            : 'Live location is unavailable. Choose your district instead.'
+        setLocationMessage(message)
+      },
+      { enableHighAccuracy: false, maximumAge: 300000, timeout: 20000 }
     )
-  }
+  }, [])
 
-  const distanceInKm = (first, second) => {
-    const earthRadius = 6371
-    const latitudeDelta = (second.latitude - first.latitude) * Math.PI / 180
-    const longitudeDelta = (second.longitude - first.longitude) * Math.PI / 180
-    const latitudeOne = first.latitude * Math.PI / 180
-    const latitudeTwo = second.latitude * Math.PI / 180
-    const value = Math.sin(latitudeDelta / 2) ** 2 + Math.sin(longitudeDelta / 2) ** 2 * Math.cos(latitudeOne) * Math.cos(latitudeTwo)
-    return earthRadius * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value))
-  }
+  useEffect(() => {
+    if ((searchParams.get('nearby') === '1' || nearbyRoute) && !autoLocationRequested.current) {
+      autoLocationRequested.current = true
+      requestNearbyDoctors()
+    } else if (searchParams.get('nearby') !== '1' && !nearbyRoute) {
+      autoLocationRequested.current = false
+    }
+  }, [nearbyRoute, requestNearbyDoctors, searchParams])
 
-  const areaOptions = Array.from(new Set(
-    doctors
-      .map((doc) => doc.address?.taluka || doc.address?.village || '')
-      .filter(Boolean)
-  )).sort()
-
-  const applyFilter = () => {
+  const applyFilter = useCallback(() => {
+    const sourceDoctors = nearbyOnly ? nearbyDoctors : doctors
     let filtered = []
 
     let selectedSpeciality = speciality ? normalizeSpeciality(speciality) : ''
@@ -77,9 +159,9 @@ const Doctors = () => {
     }
     
     if (selectedSpeciality) {
-      filtered = doctors.filter(doc => normalizeSpeciality(doc.speciality) === selectedSpeciality || (selectedSpeciality === 'general physician' && normalizeSpeciality(doc.speciality) === 'general practitioner'))
+      filtered = sourceDoctors.filter(doc => normalizeSpeciality(doc.speciality) === selectedSpeciality || (selectedSpeciality === 'general physician' && normalizeSpeciality(doc.speciality) === 'general practitioner'))
     } else {
-      filtered = doctors
+      filtered = sourceDoctors
     }
 
     if (searchTerm.trim()) {
@@ -93,13 +175,19 @@ const Doctors = () => {
           doc.clinicAddress?.line2,
           doc.address?.line1,
           doc.address?.line2,
+          doc.address?.city,
+          doc.clinicAddress?.city,
         ].filter(Boolean).join(' ').toLowerCase()
         return haystack.includes(query)
       })
     }
 
-    if (selectedArea !== 'All') {
-      filtered = filtered.filter((doc) => (doc.address?.taluka || '').toLowerCase() === selectedArea.toLowerCase())
+    if (selectedDistrict !== 'All') {
+      filtered = filtered.filter((doc) => matchesDistrict(doc, selectedDistrict))
+    }
+
+    if (selectedTaluka) {
+      filtered = filtered.filter((doc) => (doc.taluka || doc.address?.taluka || '').toLowerCase() === selectedTaluka.toLowerCase())
     }
 
     if (consultationFilter === 'same-day') {
@@ -118,16 +206,28 @@ const Doctors = () => {
       filtered = filtered.filter((doc) => doc.homeVisitAvailable === true)
     }
 
+    if (genderFilter !== 'all') {
+      filtered = filtered.filter((doc) => doc.gender === genderFilter)
+    }
+    if (languageFilter !== 'all') {
+      filtered = filtered.filter((doc) => (doc.languages || []).includes(languageFilter))
+    }
+    if (availabilityFilter === 'available') {
+      filtered = filtered.filter((doc) => doc.available !== false)
+    }
+
+    if (minimumExperience !== '') {
+      filtered = filtered.filter((doc) => (Number.parseInt(doc.experience, 10) || 0) >= Number(minimumExperience))
+    }
+
     if (careNeed === 'home-visit') {
       filtered = filtered.filter((doc) => doc.homeVisitAvailable === true)
     }
 
-    if (nearbyOnly && patientLocation) {
-      filtered = filtered.filter((doc) => Number.isFinite(doc.latitude) && Number.isFinite(doc.longitude) && doc.serviceRadius > 0 && distanceInKm(patientLocation, { latitude: doc.latitude, longitude: doc.longitude }) <= doc.serviceRadius)
-    }
-
     // Apply sorting
-    if (sortBy === 'rating') {
+    if (nearbyOnly) {
+      filtered.sort((a, b) => (a.distanceMeters ?? Number.POSITIVE_INFINITY) - (b.distanceMeters ?? Number.POSITIVE_INFINITY))
+    } else if (sortBy === 'rating') {
       filtered.sort((a, b) => (b.avgRating || 0) - (a.avgRating || 0))
     } else if (sortBy === 'fee-low') {
       filtered.sort((a, b) => a.fees - b.fees)
@@ -142,47 +242,71 @@ const Doctors = () => {
     }
 
     setFilterDoc(filtered)
-  }
+    if (nearbyOnly && !nearbyError) {
+      setLocationMessage(filtered.length > 0
+        ? `Found ${filtered.length} physiotherapist${filtered.length === 1 ? '' : 's'} within 15 km.`
+        : 'No physiotherapists matched your filters within 15 km. Try district or taluka search.')
+    }
+    const generalProviders = selectedSpeciality && filtered.length === 0
+      ? sourceDoctors.filter((doc) => {
+        const generalPhysio = ['physiotherapist', 'physiotherapy', 'physio'].includes(normalizeSpeciality(doc.speciality))
+        const districtMatches = selectedDistrict === 'All' || matchesDistrict(doc, selectedDistrict)
+        const talukaMatches = !selectedTaluka || (doc.taluka || doc.address?.taluka || '').toLowerCase() === selectedTaluka.toLowerCase()
+        const query = searchTerm.trim().toLowerCase()
+        const queryMatches = !query || [doc.name, doc.speciality, doc.clinicName, doc.address?.city].filter(Boolean).join(' ').toLowerCase().includes(query)
+        const consultationMatches = consultationFilter === 'all' || (doc.consultationModes || []).includes(consultationFilter) || (consultationFilter === 'same-day' && doc.sameDayAvailable)
+        const homeVisitMatches = careNeed !== 'home-visit' && consultationFilter !== 'home-visit' || doc.homeVisitAvailable === true
+        const genderMatches = genderFilter === 'all' || doc.gender === genderFilter
+        const experienceMatches = minimumExperience === '' || (Number.parseInt(doc.experience, 10) || 0) >= Number(minimumExperience)
+        return generalPhysio && districtMatches && talukaMatches && queryMatches && consultationMatches && homeVisitMatches && genderMatches && experienceMatches
+      })
+      : []
+    setGeneralPhysiotherapists(generalProviders)
+  }, [careNeed, consultationFilter, doctors, genderFilter, languageFilter, availabilityFilter, minimumExperience, nearbyDoctors, nearbyError, nearbyOnly, searchTerm, selectedDistrict, selectedTaluka, sortBy, speciality])
 
   useEffect(() => {
     applyFilter()
-  }, [doctors, speciality, careNeed, queryParam, talukaParam, sortBy, searchTerm, selectedArea, consultationFilter, nearbyOnly, patientLocation])
+  }, [applyFilter])
 
   return (
-    <div>
-      <p className='text-gray-600'>Browse trusted JalnaCare providers by specialty, area, and care need.</p>
-      <div className='flex flex-col sm:flex-row items-start gap-5 mt-5'>
-        <button onClick={() => setShowFilter(!showFilter)} className={`py-1 px-3 border rounded text-sm transition-all sm:hidden ${showFilter ? 'bg-primary text-white' : ''}`}>Filters</button>
+    <div className='space-y-5'>
+      <PageHeader title={bookingMode ? 'Choose a physiotherapist' : nearbyRoute ? 'Nearby physiotherapists' : careNeed === 'home-visit' ? 'Physiotherapists offering home visits' : 'Find a physiotherapist'} description={nearbyRoute ? 'Allow location access when prompted to find verified providers within 15 km. Your location is used only for this search.' : 'Browse verified providers across Maharashtra by specialty, location, and visit type.'} action={<button onClick={requestNearbyDoctors} disabled={nearbyLoading} className='flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60'>{nearbyLoading ? 'Searching nearby…' : 'Find Near Me'}</button>} />
+      {locationMessage && <p role='status' className='rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900'>{locationMessage}</p>}
+      <div className='flex flex-col items-start gap-5 lg:flex-row'>
+        <button onClick={() => setShowFilter(!showFilter)} className={`min-h-10 rounded-xl border px-4 text-sm font-semibold transition-all lg:hidden ${showFilter ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-700'}`}>Filters</button>
         
-        <div className={`flex-col gap-4 text-sm text-gray-600 ${showFilter ? 'flex' : 'hidden sm:flex'}`}>
+        <div className={`w-full flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm lg:sticky lg:top-24 lg:flex lg:w-64 lg:shrink-0 lg:self-start ${showFilter ? 'flex' : 'hidden'}`}>
           <div>
             <p className='font-semibold mb-2 text-gray-700'>Search</p>
             <input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder='Doctor, clinic or service'
-              className='border border-gray-300 rounded px-3 py-2 w-[94vw] sm:w-auto'
+              placeholder='Physiotherapist, clinic or service'
+              className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-primary'
             />
           </div>
 
           <div>
             <p className='font-semibold mb-2 text-gray-700'>Speciality</p>
-            {specialityOptions.map((option) => <p key={option} onClick={() => normalizeSpeciality(speciality) === normalizeSpeciality(option) ? navigate('/doctors') : navigate(`/doctors/${encodeURIComponent(option)}`)} className={`w-[94vw] sm:w-auto pl-3 py-1.5 pr-16 border border-gray-300 rounded transition-all cursor-pointer ${normalizeSpeciality(speciality) === normalizeSpeciality(option) ? 'bg-[#E2E5FF] text-black ' : ''}`}>{option}</p>)}
+            <div className='max-h-40 space-y-1 overflow-y-auto'>{specialityOptions.map((option) => <button type='button' key={option} onClick={() => normalizeSpeciality(speciality) === normalizeSpeciality(option) ? navigate('/doctors') : navigate(`/doctors/${encodeURIComponent(option)}`)} className={`w-full rounded-lg border px-3 py-2 text-left transition-all ${normalizeSpeciality(speciality) === normalizeSpeciality(option) ? 'border-blue-100 bg-blue-50 text-primary' : 'border-transparent hover:bg-slate-50'}`}>{option}</button>)}</div>
           </div>
 
           <div>
-            <p className='font-semibold mb-2 text-gray-700'>Area</p>
-            <select value={selectedArea} onChange={(e) => setSelectedArea(e.target.value)} className='border border-gray-300 rounded px-3 py-2 w-[94vw] sm:w-auto'>
-              <option value='All'>All Jalna areas</option>
-              {areaOptions.map((area) => (
-                <option key={area} value={area}>{area}</option>
+            <p className='font-semibold mb-2 text-gray-700'>District</p>
+            <select value={selectedDistrict} onChange={(e) => { setSelectedDistrict(e.target.value); setSelectedTaluka('') }} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
+              <option value='All'>All Maharashtra districts</option>
+              {districts.map((district) => (
+                <option key={district._id} value={district.name}>{district.name}</option>
               ))}
             </select>
+            <p className='mt-2 max-w-xs text-xs text-gray-500'>Choose your district to see physiotherapists serving your area.</p>
+            <label className='mt-3 block'><span className='mb-2 block font-semibold text-gray-700'>Taluka</span><select value={selectedTaluka} onChange={(event) => setSelectedTaluka(event.target.value)} disabled={selectedDistrict === 'All'} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'><option value=''>All talukas</option>{talukas.filter((item) => districts.find((district) => district.name === selectedDistrict)?._id === item.districtId).map((item) => <option key={item._id} value={item.name}>{item.name}</option>)}</select></label>
+            {nearbyOnly && <button onClick={() => { setNearbyOnly(false); setPatientLocation(null); setNearbyDoctors([]); setLocationMessage('') }} className='mt-2 block text-xs text-emerald-800'>Show all physiotherapists</button>}
           </div>
           
           <div>
             <p className='font-semibold mb-2 text-gray-700'>Consultation</p>
-            <select value={consultationFilter} onChange={(e) => setConsultationFilter(e.target.value)} className='border border-gray-300 rounded px-3 py-2 w-[94vw] sm:w-auto'>
+            <select value={consultationFilter} onChange={(e) => setConsultationFilter(e.target.value)} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
               <option value='all'>All consultations</option>
               <option value='in-clinic'>In Clinic</option>
               <option value='video'>Video consults</option>
@@ -190,73 +314,90 @@ const Doctors = () => {
             </select>
           </div>
 
-          <div className='rounded border border-blue-100 bg-blue-50 p-3'>
-            <button onClick={requestNearbyDoctors} className='min-h-12 w-full rounded bg-blue-600 px-4 py-2 font-semibold text-white'>Find doctors near me</button>
-            {nearbyOnly && <button onClick={() => { setNearbyOnly(false); setPatientLocation(null); setLocationMessage('') }} className='mt-2 w-full text-xs text-blue-700'>Show all doctors</button>}
-            {locationMessage && <p className='mt-2 text-xs text-blue-800'>{locationMessage}</p>}
+          <div>
+            <p className='font-semibold mb-2 text-gray-700'>Provider gender</p>
+            <select value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
+              <option value='all'>Any gender</option>
+              <option value='female'>Female</option>
+              <option value='male'>Male</option>
+            </select>
+          </div>
+
+          <div>
+            <p className='font-semibold mb-2 text-gray-700'>Experience</p>
+            <select value={minimumExperience} onChange={(event) => setMinimumExperience(event.target.value)} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
+              <option value=''>Any experience</option>
+              <option value='3'>3+ years</option>
+              <option value='5'>5+ years</option>
+              <option value='10'>10+ years</option>
+            </select>
+          </div>
+
+          <div>
+            <p className='font-semibold mb-2 text-gray-700'>Language</p>
+            <select value={languageFilter} onChange={(event) => setLanguageFilter(event.target.value)} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
+              <option value='all'>All languages</option>
+              <option value='Marathi'>Marathi</option>
+              <option value='Hindi'>Hindi</option>
+              <option value='English'>English</option>
+            </select>
+          </div>
+
+          <div>
+            <p className='font-semibold mb-2 text-gray-700'>Availability</p>
+            <select value={availabilityFilter} onChange={(event) => setAvailabilityFilter(event.target.value)} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
+              <option value='all'>Any availability</option>
+              <option value='available'>Available now</option>
+            </select>
           </div>
 
           <div>
             <p className='font-semibold mb-2 text-gray-700'>Sort By</p>
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className='border border-gray-300 rounded px-3 py-2 w-[94vw] sm:w-auto'>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className='min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2'>
               <option value="rating">Top Rated</option>
+              <option value="distance">Distance (nearest first)</option>
               <option value="fee-low">Fee: Low to High</option>
               <option value="fee-high">Fee: High to Low</option>
               <option value="experience">Most Experienced</option>
+              <option value="availability">Available first</option>
             </select>
           </div>
 
           <button
             onClick={() => {
               setSearchTerm('')
-              setSelectedArea('All')
+              setSelectedDistrict('All')
+              setSelectedTaluka('')
               setConsultationFilter('all')
+              setGenderFilter('all')
+              setLanguageFilter('all')
+              setAvailabilityFilter('all')
+              setMinimumExperience('')
+              setNearbyDoctors([])
+              setNearbyOnly(false)
+              setPatientLocation(null)
+              setNearbyError(false)
+              setSortBy('rating')
               navigate('/doctors')
             }}
-            className='border border-gray-300 rounded px-3 py-2 text-left text-gray-700'
+            className='min-h-10 rounded-xl border border-slate-200 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50'
           >
             Reset filters
           </button>
         </div>
         
-        <div className='w-full grid grid-cols-auto gap-4 gap-y-6'>
-          {filterDoc.length === 0 ? (
-            <div className='col-span-full rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-8 text-center text-gray-600'>
-              No providers match your current filters. Try another area, specialty, or search term.
+        <div className='grid w-full grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3'>
+          {nearbyLoading && <div className='col-span-full rounded-2xl border border-border bg-white p-8 text-center text-textMuted' role='status'>Searching for verified physiotherapists within 15 km…</div>}
+          {!nearbyLoading && displayedProviders.length === 0 ? (
+            <div className='col-span-full rounded-2xl border border-dashed border-border bg-background p-8 text-center text-textMuted'>
+              <p>{nearbyOnly ? 'No physiotherapists matched your filters within 15 km.' : 'No providers match these filters yet.'}</p>
+              {generalPhysiotherapists.length > 0 ? <>
+                <p className='mt-2 font-medium text-slate-800'>These physiotherapists have not listed a specific specialty:</p>
+                <div className='mt-4 grid gap-3 text-left sm:grid-cols-2'>{generalPhysiotherapists.map((provider) => <DoctorCard key={provider._id} doctor={provider} />)}</div>
+              </> : <p className='mt-2'>Try another district, specialty, or search term.</p>}
             </div>
-          ) : filterDoc.map((item, index) => (
-            <div onClick={() => { navigate(`/appointment/${item._id}`); scrollTo(0, 0) }} className='border border-[#C9D8FF] rounded-xl overflow-hidden cursor-pointer hover:translate-y-[-10px] transition-all duration-500' key={index}>
-              <img className='bg-[#EAEFFF]' src={item.image} alt="" />
-              <div className='p-4'>
-                <div className='flex items-center justify-between mb-2'>
-                  <div className={`flex items-center gap-2 text-sm text-center ${item.available ? 'text-green-500' : "text-gray-500"}`}>
-                    <p className={`w-2 h-2 rounded-full ${item.available ? 'bg-green-500' : "bg-gray-500"}`}></p><p>{item.available ? 'Available' : "Not Available"}</p>
-                  </div>
-                  {item.isVerified && (
-                    <span className='bg-green-100 text-green-700 text-xs font-semibold px-2 py-0.5 rounded'>✓ Verified</span>
-                  )}
-                </div>
-                <div className='mb-2 flex flex-wrap gap-2'>
-                  {(item.consultationModes || []).slice(0, 2).map((mode) => (
-                    <span key={mode} className='rounded-full bg-[#edf7f5] px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-[#1f7a6d]'>
-                      {mode === 'same-day' ? 'Same-day' : mode === 'video' ? 'Video' : 'In-clinic'}
-                    </span>
-                  ))}
-                  {item.sameDayAvailable && (
-                    <span className='rounded-full bg-[#fff3d9] px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-[#9a6700]'>Urgent</span>
-                  )}
-                </div>
-                <p className='text-[#262626] text-lg font-medium'>{item.name}</p>
-                <p className='text-[#5C5C5C] text-sm'>{item.speciality}</p>
-                {(item.clinicAddress?.line1 || item.address?.line1) && (
-                  <p className='text-[#5C5C5C] text-xs mt-1'>{item.clinicAddress?.line1 || item.address?.line1}</p>
-                )}
-                {item.avgRating > 0 && (
-                  <p className='text-[#5C5C5C] text-xs mt-1'>⭐ {item.avgRating.toFixed(1)} ({item.totalReviews} reviews)</p>
-                )}
-                <p className='text-[#5C5C5C] text-xs mt-1'>Fee: ₹{item.fees}</p>
-              </div>
-            </div>
+          ) : !nearbyLoading && displayedProviders.map((item, index) => (
+            <DoctorCard key={item._id || index} doctor={item} />
           ))}
         </div>
       </div>

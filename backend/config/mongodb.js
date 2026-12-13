@@ -9,7 +9,7 @@ const connectDB = async () => {
 
     if (!uri) {
         console.error("MongoDB connection string is not defined. Set MONGODB_URI or MONGO_URI in environment variables.")
-        return;
+        throw new Error("MongoDB connection string is not defined")
     }
 
     try {
@@ -17,6 +17,7 @@ const connectDB = async () => {
         // mongoose.connect will throw on auth/connection errors which are logged below
     } catch (error) {
         console.error("Initial MongoDB connection error:", error);
+        throw error
     }
 
 }

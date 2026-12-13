@@ -1,6 +1,6 @@
-import React, { useContext, useEffect, useState } from 'react'
-import { DoctorContext } from '../../context/DoctorContext'
-import { AppContext } from '../../context/AppContext'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { DoctorContext } from '../../context/DoctorContextContext'
+import { AppContext } from '../../context/AppContextContext'
 import { toast } from 'react-toastify'
 import axios from 'axios'
 
@@ -26,7 +26,7 @@ const DoctorSlots = () => {
     const [weeklyConsultationType, setWeeklyConsultationType] = useState('in-clinic')
 
     // Fetch slots for doctor
-    const getDoctorSlots = async () => {
+    const getDoctorSlots = useCallback(async () => {
         try {
             setLoading(true)
             const { data } = await axios.post(backendUrl + '/api/slot/doctor-slots', {}, { headers: { dToken } })
@@ -42,7 +42,7 @@ const DoctorSlots = () => {
         } finally {
             setLoading(false)
         }
-    }
+    }, [backendUrl, dToken])
 
     // Create single slot
     const handleCreateSlot = async (e) => {
@@ -139,7 +139,7 @@ const DoctorSlots = () => {
         if (dToken) {
             getDoctorSlots()
         }
-    }, [dToken])
+    }, [dToken, getDoctorSlots])
 
     // Count stats
     const totalSlots = slots.length

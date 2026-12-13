@@ -1,11 +1,10 @@
-import React from 'react'
 import { assets } from '../assets/assets'
 
 const Contact = () => {
   return (
     <div>
 
-      <div className='text-center text-2xl pt-10 text-[#707070]'>
+      <div className='text-center text-2xl pt-10 text-textMuted'>
         <p>CONTACT <span className='text-gray-700 font-semibold'>US</span></p>
       </div>
 
@@ -13,10 +12,10 @@ const Contact = () => {
         <img className='w-full md:max-w-[360px]' src={assets.contact_image} alt="" />
         <div className='flex flex-col justify-center items-start gap-6'>
           <p className='font-semibold text-lg text-gray-600'>OUR OFFICE</p>
-          <p className='text-gray-500'>JalnaCare Health Hub <br /> Jalna, Maharashtra, India</p>
+          <p className='text-gray-500'>          RehabSphere <br /> Maharashtra, India</p>
           <p className='text-gray-500'>Tel: +91 96731 11424</p>
-          <p className='font-semibold text-lg text-gray-600'>JOIN JALNACARE</p>
-          <p className='text-gray-500'>Partner with us to help local families discover trusted healthcare services in Jalna.</p>
+          <p className='font-semibold text-lg text-gray-600'>          JOIN REHABSPHERE</p>
+          <p className='text-gray-500'>Partner with us to help families across Maharashtra discover trusted physiotherapy services.</p>
           <button className='border border-black px-8 py-4 text-sm hover:bg-black hover:text-white transition-all duration-500'>Become a Provider</button>
         </div>
       </div>

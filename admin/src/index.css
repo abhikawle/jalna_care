@@ -1,7 +1,42 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+
+:root {
+  background: #F5F7FA;
+  color: #1F2937;
+  font-family: Inter, sans-serif;
+}
+
+body {
+  background: #F5F7FA;
+  color: #1F2937;
+}
+
+h1, h2, h3, h4 {
+  font-family: Manrope, Inter, sans-serif;
+}
+
+:focus-visible {
+  outline: 3px solid rgba(20, 169, 223, 0.28);
+  outline-offset: 2px;
+}
+
+html,
+body,
+#root {
+    min-height: 100%;
+}
+
+body {
+    margin: 0;
+    background: #F5F1E8;
+    color: #26313F;
+}
 
 *{
     font-family: Outfit;

@@ -1,10 +1,11 @@
-<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="64" height="64" rx="16" fill="#163F38"/>
-  <circle cx="32" cy="32" r="20" fill="#EAF6F2" opacity="0.12"/>
-  <path d="M31 18V39C31 41.7614 28.7614 44 26 44H23C20.2386 44 18 41.7614 18 39V34C18 31.2386 20.2386 29 23 29H25" stroke="#F8FBFA" stroke-width="4" stroke-linecap="round"/>
-  <path d="M31 18H39C42.3137 18 45 20.6863 45 24V25" stroke="#F8FBFA" stroke-width="4" stroke-linecap="round"/>
-  <path d="M31 18V32" stroke="#8ED2B8" stroke-width="4" stroke-linecap="round"/>
-  <path d="M18 25H28" stroke="#8ED2B8" stroke-width="4" stroke-linecap="round"/>
-  <path d="M39 28V40" stroke="#F8FBFA" stroke-width="4" stroke-linecap="round"/>
-  <path d="M34 33H44" stroke="#F8FBFA" stroke-width="4" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <g transform="rotate(-22 48 48)">
+    <ellipse cx="48" cy="48" rx="45" ry="16" fill="none" stroke="#6f8fb3" stroke-width="3"/>
+  </g>
+  <circle cx="48" cy="48" r="31" fill="#f7efe6" stroke="#e0d3c4" stroke-width="1.5"/>
+  <g transform="rotate(-22 48 48)">
+    <path d="M3 48 A45 16 0 0 0 93 48" fill="none" stroke="#6f8fb3" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <rect x="43" y="35" width="10" height="26" rx="3" fill="#1d3557"/>
+  <rect x="35" y="43" width="26" height="10" rx="3" fill="#1d3557"/>
 </svg>

@@ -8,6 +8,7 @@ const getAdminTokenFromRequest = (req) => {
 
 // admin authentication middleware
 const authAdmin = async (req, res, next) => {
+    req.body = req.body || {}
     try {
         const atoken = getAdminTokenFromRequest(req)
         if (!atoken) {
@@ -15,14 +16,15 @@ const authAdmin = async (req, res, next) => {
         }
 
         const decoded = jwt.verify(atoken, process.env.JWT_SECRET)
-        if (!decoded || decoded.email !== process.env.ADMIN_EMAIL) {
-            return res.json({ success: false, message: 'Not Authorized Login Again' })
+        if (!decoded || decoded.role !== 'admin' || decoded.email !== process.env.ADMIN_EMAIL) {
+            return res.status(403).json({ success: false, message: 'Not Authorized Login Again' })
         }
 
+        req.body.role = 'admin'
+        req.body.adminId = decoded.email
         next()
     } catch (error) {
-        console.log(error)
-        res.json({ success: false, message: error.message })
+        res.status(401).json({ success: false, message: 'Admin session expired. Please sign in again.' })
     }
 }
 

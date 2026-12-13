@@ -1,48 +1,70 @@
-import React, { useContext, useEffect } from 'react'
+import { useContext, useEffect } from 'react'
 import { assets } from '../../assets/assets'
-import { AdminContext } from '../../context/AdminContext'
-import { AppContext } from '../../context/AppContext'
+import { AdminContext } from '../../context/AdminContextContext'
+import { AppContext } from '../../context/AppContextContext'
+import SubscriptionPlans from '../../components/SubscriptionPlans'
 
 const Dashboard = () => {
 
   const { aToken, getDashData, cancelAppointment, dashData } = useContext(AdminContext)
-  const { slotDateFormat } = useContext(AppContext)
+  const { slotDateFormat, currency } = useContext(AppContext)
+  const paidAppointments = (dashData?.latestAppointments || []).filter((appointment) => appointment.payment)
+  const totalPayments = paidAppointments.reduce((total, appointment) => total + Number(appointment.amount || 0), 0)
+  const platformCommission = paidAppointments.reduce((total, appointment) => total + (Number(appointment.platformCommission) || Number((appointment.amount * 0.2).toFixed(2))), 0)
+  const physiotherapistEarnings = paidAppointments.reduce((total, appointment) => total + (Number(appointment.physiotherapistEarnings) || Number((appointment.amount - (Number(appointment.platformCommission) || Number((appointment.amount * 0.2).toFixed(2)))).toFixed(2))), 0)
 
   useEffect(() => {
     if (aToken) {
       getDashData()
     }
-  }, [aToken])
+  }, [aToken, getDashData])
 
   return dashData && (
-    <div className='m-5'>
+    <main className='m-4 max-w-7xl sm:m-6'>
 
-      <div className='flex flex-wrap gap-3'>
+      <div className='mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between'>
+        <div>
+          <p className='text-xs font-bold uppercase tracking-[0.16em] text-sky-600'>Administration</p>
+          <h1 className='mt-1 text-3xl font-extrabold text-slate-900'>Operations overview</h1>
+          <p className='mt-1 text-sm text-slate-500'>Live database-derived platform metrics</p>
+        </div>
+      </div>
+      <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
         <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100 cursor-pointer hover:scale-105 transition-all'>
           <img className='w-14' src={assets.doctor_icon} alt="" />
           <div>
             <p className='text-xl font-semibold text-gray-600'>{dashData.doctors}</p>
-            <p className='text-gray-400'>Doctors</p>
+            <p className='text-gray-400'>Physiotherapist Verification</p>
           </div>
         </div>
-        <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>✓</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.verifiedDoctors || 0}</p><p className='text-gray-400'>Verified Doctors</p></div></div>
-        <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>⌛</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.pendingDoctors || 0}</p><p className='text-gray-400'>Pending Doctors</p></div></div>
+        <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>✓</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.verifiedDoctors || 0}</p><p className='text-gray-400'>Verified Physiotherapists</p></div></div>
+        <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>⌛</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.pendingDoctors || 0}</p><p className='text-gray-400'>Pending Physiotherapists</p></div></div>
         <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>🏠</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.homeVisitProviders || 0}</p><p className='text-gray-400'>Home Visit Providers</p></div></div>
-        <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>📅</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.todaysAppointments || 0}</p><p className='text-gray-400'>Today's Appointments</p></div></div>
+        <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100'><div className='text-2xl'>📅</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.todaysAppointments || 0}</p><p className='text-gray-400'>Today&apos;s Appointments</p></div></div>
         <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100 cursor-pointer hover:scale-105 transition-all'>
           <img className='w-14' src={assets.appointments_icon} alt="" />
           <div>
             <p className='text-xl font-semibold text-gray-600'>{dashData.appointments}</p>
-            <p className='text-gray-400'>Appointments</p>
+            <p className='text-gray-400'>Appointment Management</p>
           </div>
         </div>
         <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100 cursor-pointer hover:scale-105 transition-all'>
           <img className='w-14' src={assets.patients_icon} alt="" />
           <div>
             <p className='text-xl font-semibold text-gray-600'>{dashData.patients}</p>
-            <p className='text-gray-400'>Patients</p></div>
+            <p className='text-gray-400'>Patient Management</p></div>
         </div>
       </div>
+
+      <section className='mt-8 rounded border border-gray-100 bg-white p-5'>
+        <h2 className='mb-4 text-lg font-semibold text-gray-700'>Finance</h2>
+        <div className='grid gap-3 sm:grid-cols-3'>
+          <div className='rounded border p-4'><p className='text-sm text-gray-500'>Patient payments received</p><p className='mt-1 text-xl font-semibold text-gray-700'>{currency}{totalPayments.toFixed(2)}</p></div>
+          <div className='rounded border p-4'><p className='text-sm text-gray-500'>Platform commission (20%)</p><p className='mt-1 text-xl font-semibold text-gray-700'>{currency}{platformCommission.toFixed(2)}</p></div>
+          <div className='rounded border p-4'><p className='text-sm text-gray-500'>Physiotherapist payout share (80%)</p><p className='mt-1 text-xl font-semibold text-gray-700'>{currency}{physiotherapistEarnings.toFixed(2)}</p></div>
+        </div>
+      </section>
+      <SubscriptionPlans />
 
       <div className='bg-white'>
         <div className='flex items-center gap-2.5 px-4 py-4 mt-10 rounded-t border'>
@@ -64,7 +86,7 @@ const Dashboard = () => {
         </div>
       </div>
 
-    </div>
+    </main>
   )
 }
 

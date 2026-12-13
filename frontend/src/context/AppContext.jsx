@@ -1,32 +1,37 @@
-import { createContext, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import axios from 'axios'
-
-export const AppContext = createContext()
+import PropTypes from 'prop-types'
+import isInvalidSessionError from '../utils/authErrors'
+import { AppContext } from './AppContextContext'
 
 const AppContextProvider = (props) => {
 
     const currencySymbol = '₹'
    const backendUrl = import.meta.env.VITE_BACKEND_URL
 
-console.log("BACKEND URL:", backendUrl)
-
-    const clearInvalidToken = () => {
+    const clearInvalidToken = useCallback(() => {
         localStorage.removeItem('token')
         setToken('')
         setUserData(false)
-    }
+    }, [])
 
     const [doctors, setDoctors] = useState([])
+    const [districts, setDistricts] = useState([])
+    const [talukas, setTalukas] = useState([])
     const [token, setToken] = useState(localStorage.getItem('token') ? localStorage.getItem('token') : '')
     const [userData, setUserData] = useState(false)
 
     // Getting Doctors using API
-    const getDoctosData = async () => {
+    const getDoctosData = useCallback(async () => {
+        if (!token) {
+            setDoctors([])
+            return
+        }
 
         try {
 
-            const { data } = await axios.get(backendUrl + '/api/doctor/list')
+            const { data } = await axios.get(backendUrl + '/api/doctor/list', { headers: { token } })
             if (data.success) {
                 setDoctors(data.doctors)
             } else {
@@ -35,13 +40,30 @@ console.log("BACKEND URL:", backendUrl)
 
         } catch (error) {
             console.log(error)
+            if (isInvalidSessionError(error)) {
+                clearInvalidToken()
+                return
+            }
             toast.error(error.message)
         }
 
-    }
+    }, [backendUrl, clearInvalidToken, token])
+
+    const getLocationHierarchy = useCallback(async () => {
+        try {
+            const { data } = await axios.get(backendUrl + '/api/location/hierarchy')
+            if (data.success) {
+                setDistricts(data.districts || [])
+                setTalukas(data.talukas || [])
+            }
+        } catch (error) {
+            console.log(error)
+            toast.error(error.response?.data?.message || 'Unable to load Maharashtra locations.')
+        }
+    }, [backendUrl])
 
     // Getting User Profile using API
-    const loadUserProfileData = async () => {
+    const loadUserProfileData = useCallback(async () => {
 
         if (!token) {
             return
@@ -62,7 +84,7 @@ console.log("BACKEND URL:", backendUrl)
             const message = error.response?.data?.message || error.message || 'Authentication failed'
             console.log(error)
 
-            if (message.toLowerCase().includes('invalid signature') || message.toLowerCase().includes('jwt') || message.toLowerCase().includes('not authorized')) {
+            if (isInvalidSessionError(error)) {
                 clearInvalidToken()
                 return
             }
@@ -70,24 +92,29 @@ console.log("BACKEND URL:", backendUrl)
             toast.error(message)
         }
 
-    }
+    }, [backendUrl, clearInvalidToken, token])
 
     useEffect(() => {
         getDoctosData()
-    }, [])
+    }, [getDoctosData])
+
+    useEffect(() => {
+        getLocationHierarchy()
+    }, [getLocationHierarchy])
 
     useEffect(() => {
         if (token) {
             loadUserProfileData()
         }
-    }, [token])
+    }, [loadUserProfileData, token])
 
     const value = {
         doctors, getDoctosData,
+        districts, talukas,
         currencySymbol,
         backendUrl,
         token, setToken,
-        userData, setUserData, loadUserProfileData
+        userData, setUserData, loadUserProfileData, clearInvalidToken
     }
 
     return (
@@ -99,3 +126,7 @@ console.log("BACKEND URL:", backendUrl)
 }
 
 export default AppContextProvider
+
+AppContextProvider.propTypes = {
+    children: PropTypes.node.isRequired
+}
