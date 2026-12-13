@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-13
 **Branch:** `deployment/preview-2026-12-13`
-**Commit:** `b1f2f635edd34cb1eef8058223a39c225352a5e2`
+**Implementation commit:** `b1f2f635edd34cb1eef8058223a39c225352a5e2`
+**Latest report commit:** `6f36690`
 **Base branch:** `main`
 **Remote:** `origin/https://github.com/abhikawle/jalna_care.git`
 
@@ -48,6 +49,11 @@ The old preview/alias URL:
 ```text
 https://jalna-care-if96tq817-abhikawles-projects.vercel.app/
 ```
+
+Latest commit status also reports success for both existing Vercel project checks:
+
+- `Vercel - jalna-care-k1oo`
+- `Vercel - jalna-care`
 
 currently returns `DEPLOYMENT_NOT_FOUND`.
 
