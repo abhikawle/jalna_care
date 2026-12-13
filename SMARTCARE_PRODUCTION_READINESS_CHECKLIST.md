@@ -46,6 +46,8 @@
 
 ## Launch
 
+- [x] Preview branch pushed.
+- [x] Existing Vercel deployments reported successful commit checks.
 - [ ] E2E tests.
 - [ ] Monitoring.
 - [ ] Error alerting.
