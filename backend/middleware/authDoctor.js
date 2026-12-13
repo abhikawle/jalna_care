@@ -8,17 +8,21 @@ const getDoctorTokenFromRequest = (req) => {
 
 // doctor authentication middleware
 const authDoctor = async (req, res, next) => {
+    req.body = req.body || {}
     const dtoken = getDoctorTokenFromRequest(req)
     if (!dtoken) {
         return res.json({ success: false, message: 'Not Authorized Login Again' })
     }
     try {
         const token_decode = jwt.verify(dtoken, process.env.JWT_SECRET)
+        if (token_decode.role !== 'doctor' || !token_decode.id) {
+            return res.status(403).json({ success: false, message: 'Not authorized for physiotherapist access.' })
+        }
         req.body.docId = token_decode.id
+        req.body.role = 'doctor'
         next()
     } catch (error) {
-        console.log(error)
-        res.json({ success: false, message: error.message })
+        res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' })
     }
 }
 

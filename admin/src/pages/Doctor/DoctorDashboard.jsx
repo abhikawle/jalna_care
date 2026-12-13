@@ -1,9 +1,9 @@
-import React from 'react'
 import { useContext } from 'react'
 import { useEffect } from 'react'
-import { DoctorContext } from '../../context/DoctorContext'
+import { DoctorContext } from '../../context/DoctorContextContext'
 import { assets } from '../../assets/assets'
-import { AppContext } from '../../context/AppContext'
+import { AppContext } from '../../context/AppContextContext'
+import SubscriptionPlans from '../../components/SubscriptionPlans'
 
 const DoctorDashboard = () => {
 
@@ -18,14 +18,14 @@ const DoctorDashboard = () => {
       getProfileData()
     }
 
-  }, [dToken])
+  }, [dToken, getDashData, getProfileData])
 
   return dashData && (
-    <div className='m-5'>
+    <main className='m-4 max-w-7xl sm:m-6'>
 
-      {profileData?.verificationStatus === 'pending' && <div className='mb-5 rounded border border-yellow-200 bg-yellow-50 p-4 text-yellow-800'>Your application is under review.</div>}
-      {profileData?.verificationStatus === 'verified' && <div className='mb-5 rounded border border-green-200 bg-green-50 p-4 text-green-800'>Verified Provider</div>}
-      {profileData?.verificationStatus === 'rejected' && <div className='mb-5 rounded border border-red-200 bg-red-50 p-4 text-red-800'>Application rejected: {profileData.rejectionReason || 'Please contact JalnaCare support.'}</div>}
+      {['pending','Pending Verification','Under Review','Additional Information Required'].includes(profileData?.verificationStatus) && <div className='mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800'>Your application is under review.</div>}
+      {['verified','Approved'].includes(profileData?.verificationStatus) && <div className='mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800'>Verified Provider</div>}
+      {profileData?.verificationStatus === 'rejected' && <div className='mb-5 rounded border border-red-200 bg-red-50 p-4 text-red-800'>Application rejected: {profileData.rejectionReason || 'Please contact       RehabSphere support.'}</div>}
       {profileData?.verificationStatus === 'suspended' && <div className='mb-5 rounded border border-gray-300 bg-gray-100 p-4 text-gray-700'>Account suspended.</div>}
 
       <div className='flex flex-wrap gap-3'>
@@ -37,7 +37,7 @@ const DoctorDashboard = () => {
           </div>
         </div>
         <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100 cursor-pointer hover:scale-105 transition-all'>
-          <div className='text-2xl'>📅</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.todaysPatients || 0}</p><p className='text-gray-400'>Today's Patients</p></div>
+          <div className='text-2xl'>📅</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.todaysPatients || 0}</p><p className='text-gray-400'>Today&apos;s Patients</p></div>
         </div>
         <div className='flex items-center gap-2 bg-white p-4 min-w-52 rounded border-2 border-gray-100 cursor-pointer hover:scale-105 transition-all'>
           <div className='text-2xl'>🏠</div><div><p className='text-xl font-semibold text-gray-600'>{dashData.homeVisitAppointments || 0}</p><p className='text-gray-400'>Home Visits</p></div>
@@ -73,8 +73,8 @@ const DoctorDashboard = () => {
               <p className='text-2xl font-bold text-blue-600'>{dashData.inClinicAppointments}</p>
               <p className='text-sm text-gray-600'>🏥 In-Clinic</p>
             </div>
-            <div className='bg-purple-50 p-3 rounded text-center'>
-              <p className='text-2xl font-bold text-purple-600'>{dashData.videoAppointments}</p>
+            <div className='bg-teal-50 p-3 rounded text-center'>
+              <p className='text-2xl font-bold text-teal-700'>{dashData.videoAppointments}</p>
               <p className='text-sm text-gray-600'>📱 Video</p>
             </div>
             <div className='bg-orange-50 p-3 rounded text-center'>
@@ -88,6 +88,8 @@ const DoctorDashboard = () => {
           </div>
         </div>
       )}
+
+      <SubscriptionPlans />
 
       <div className='bg-white'>
         <div className='flex items-center gap-2.5 px-4 py-4 mt-10 rounded-t border'>
@@ -123,7 +125,7 @@ const DoctorDashboard = () => {
         </div>
       </div>
 
-    </div>
+    </main>
   )
 }
 

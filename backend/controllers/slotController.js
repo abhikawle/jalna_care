@@ -1,5 +1,7 @@
 import slotModel from "../models/slotModel.js"
 import appointmentModel from "../models/appointmentModel.js"
+import doctorModel from "../models/doctorModel.js"
+import mongoose from "mongoose"
 
 // API to create slots for a doctor
 const createSlots = async (req, res) => {
@@ -13,7 +15,9 @@ const createSlots = async (req, res) => {
 
         // Validate all slots before creating
         const validSlots = slots.filter(slot => {
-            return slot.date && slot.time && slot.consultationType
+            if (!slot.date || !/^\d{4}-\d{2}-\d{2}$/.test(slot.date) || !slot.time || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slot.time) || !slot.consultationType) return false
+            const start = new Date(`${slot.date}T${slot.time}:00`)
+            return !Number.isNaN(start.getTime()) && start.getTime() > Date.now()
         })
 
         if (validSlots.length === 0) {
@@ -55,6 +59,23 @@ const getAvailableSlots = async (req, res) => {
     try {
 
         const { docId, date, consultationType } = req.body
+        if (!mongoose.isValidObjectId(docId) || (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) ||
+            (consultationType && !['in-clinic', 'video', 'same-day'].includes(consultationType))) {
+            return res.status(400).json({ success: false, message: 'Invalid slot search.' })
+        }
+
+        const doctor = await doctorModel.findOne({
+            _id: docId,
+            $or: [
+                { verificationStatus: 'verified', isVerified: true },
+                { verificationStatus: 'Approved', isVerified: true }
+            ],
+            active: { $ne: false },
+            isDemo: { $ne: true },
+        }).select('_id')
+        if (!doctor) {
+            return res.status(404).json({ success: false, message: 'Verified physiotherapist not found.' })
+        }
 
         let filter = { docId, isBooked: false }
 
@@ -68,7 +89,9 @@ const getAvailableSlots = async (req, res) => {
             filter.consultationType = consultationType
         }
 
-        const slots = await slotModel.find(filter).sort({ date: 1, time: 1 })
+        const slots = await slotModel.find(filter)
+            .select('_id docId date time consultationType')
+            .sort({ date: 1, time: 1 })
 
         res.json({
             success: true,
@@ -122,7 +145,7 @@ const deleteSlot = async (req, res) => {
             return res.json({ success: false, message: "Slot not found" })
         }
 
-        if (slot.docId !== docId) {
+        if (String(slot.docId) !== String(docId)) {
             return res.json({ success: false, message: "Unauthorized" })
         }
 
@@ -178,6 +201,9 @@ const createWeeklySlots = async (req, res) => {
 
         const start = new Date(startDate)
         const end = new Date(endDate)
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+            return res.status(400).json({ success: false, message: 'Start and end dates are invalid.' })
+        }
         const slots = []
 
         // Generate slots for each day in range

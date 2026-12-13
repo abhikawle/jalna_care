@@ -10,18 +10,64 @@ import slotRouter from "./routes/slotRoute.js"
 import reviewRouter from "./routes/reviewRoute.js"
 import moderationRouter from "./routes/moderationRoute.js"
 import authRouter from "./routes/authRoute.js"
+import locationRouter from "./routes/locationRoute.js"
+import notificationRouter from "./routes/notificationRoute.js"
+import documentRouter from "./routes/documentRoute.js"
+import safetyRouter from "./routes/safetyRoute.js"
+import appointmentSafetyRouter from "./routes/appointmentSafetyRoute.js"
+import patientManagementRouter from "./routes/patientManagementRoute.js"
+import supportTicketRouter from "./routes/supportTicketRoute.js"
+import treatmentRouter from "./routes/treatmentRoute.js"
+import p1Router from "./routes/p1Route.js"
+import auditRouter from "./routes/auditRoute.js"
+import expansionRouter from "./routes/expansionRoute.js"
+import billingRouter from "./routes/billingRoute.js"
 
 // app config
 const app = express()
 const port = process.env.PORT || 4000
-// Log JWT_SECRET for debugging (only in development)
-if (process.env.NODE_ENV !== 'production') {
-  console.log('=== SERVER STARTUP ===')
-  console.log('JWT_SECRET:', process.env.JWT_SECRET)
-  console.log('JWT_SECRET length:', process.env.JWT_SECRET ? process.env.JWT_SECRET.length : 0)
-}
-connectDB()
 connectCloudinary()
+
+const databaseReady = connectDB()
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  next()
+})
+
+const failedAttempts = new Map()
+app.use('/api/auth', (req, res, next) => {
+  const key = req.ip || 'unknown'
+  const now = Date.now()
+  const entry = failedAttempts.get(key)
+  if (entry && entry.count >= 10 && now - entry.startedAt < 15 * 60 * 1000) {
+    return res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' })
+  }
+  if (!entry || now - entry.startedAt >= 15 * 60 * 1000) {
+    failedAttempts.set(key, { count: 1, startedAt: now })
+  } else {
+    entry.count += 1
+  }
+  next()
+})
+
+const loginAttempts = new Map()
+app.use(['/api/user/login','/api/user/register','/api/doctor/login','/api/admin/login'], (req, res, next) => {
+  const key = `${req.ip || 'unknown'}:${req.originalUrl}`
+  const now = Date.now()
+  const entry = loginAttempts.get(key)
+  if (entry && entry.count >= 20 && now - entry.startedAt < 15 * 60 * 1000) {
+    return res.status(429).json({ success: false, message: 'Too many authentication requests. Please try again later.' })
+  }
+  if (!entry || now - entry.startedAt >= 15 * 60 * 1000) {
+    loginAttempts.set(key, { count: 1, startedAt: now })
+  } else {
+    entry.count += 1
+  }
+  next()
+})
 
 // middlewares
 app.use(express.json())
@@ -35,6 +81,8 @@ const parseAllowedOrigins = () => {
   return [
     'http://localhost:5173',
     'http://localhost:5174',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
     'http://localhost:5176',
     'http://localhost:4173',
     'https://jalna-care.vercel.app',
@@ -57,7 +105,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'token', 'aToken']
+  allowedHeaders: ['Content-Type', 'Authorization', 'token', 'dToken', 'aToken', 'x-auth-token', 'd-token', 'a-token']
 }))
 
 // api endpoints
@@ -68,11 +116,40 @@ app.use("/api/doctor", doctorRouter)
 app.use("/api/slot", slotRouter)
 app.use("/api/review", reviewRouter)
 app.use("/api/moderation", moderationRouter)
+app.use("/api/location", locationRouter)
+app.use("/api/notifications", notificationRouter)
+app.use("/api/documents", documentRouter)
+app.use("/api/safety", safetyRouter)
+app.use("/api/appointment-safety", appointmentSafetyRouter)
+app.use("/api/patient", patientManagementRouter)
+app.use("/api/support", supportTicketRouter)
+app.use("/api/treatment", treatmentRouter)
+app.use("/api/p1", p1Router)
+app.use("/api/audit", auditRouter)
+app.use("/api/expansion", expansionRouter)
+app.use("/api/billing", billingRouter)
 app.use(express.json())
 
 app.get("/", (req, res) => {
   res.send("API Working")
 });
+
+app.get("/health", (_req, res) => {
+  res.status(process.env.MONGO_READY === 'true' ? 200 : 503).json({
+    success: process.env.MONGO_READY === 'true',
+    database: process.env.MONGO_READY === 'true' ? 'ready' : 'not-ready'
+  })
+});
+
+try {
+  await databaseReady
+  process.env.MONGO_READY = 'true'
+} catch (error) {
+  console.error('Database startup failed. The API is entering degraded mode.')
+  if (!process.env.VERCEL && !process.env.NETLIFY) {
+    process.exit(1)
+  }
+}
 
 if (!process.env.VERCEL && !process.env.NETLIFY) {
   const maxAttempts = 10

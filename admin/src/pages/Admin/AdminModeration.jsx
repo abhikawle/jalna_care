@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
 import { toast } from 'react-toastify'
 import { useContext } from 'react'
-import { AdminContext } from '../../context/AdminContext'
+import { AdminContext } from '../../context/AdminContextContext'
 
 const AdminModeration = () => {
     const { backendUrl, aToken } = useContext(AdminContext)
@@ -23,7 +23,7 @@ const AdminModeration = () => {
     ])
 
     // Fetch pending reviews
-    const fetchPendingReviews = async () => {
+    const fetchPendingReviews = useCallback(async () => {
         try {
             setLoading(true)
             const { data } = await axios.get(backendUrl + '/api/moderation/pending-reviews', {
@@ -38,10 +38,10 @@ const AdminModeration = () => {
         } finally {
             setLoading(false)
         }
-    }
+    }, [aToken, backendUrl])
 
     // Fetch flagged reviews
-    const fetchFlaggedReviews = async () => {
+    const fetchFlaggedReviews = useCallback(async () => {
         try {
             setLoading(true)
             const { data } = await axios.get(backendUrl + '/api/moderation/flagged-reviews', {
@@ -56,7 +56,7 @@ const AdminModeration = () => {
         } finally {
             setLoading(false)
         }
-    }
+    }, [aToken, backendUrl])
 
     // Approve a review
     const approveReview = async (appointmentId) => {
@@ -135,7 +135,7 @@ const AdminModeration = () => {
         } else {
             fetchFlaggedReviews()
         }
-    }, [activeTab])
+    }, [activeTab, fetchFlaggedReviews, fetchPendingReviews])
 
     return (
         <div className='m-5 max-w-4xl'>
@@ -286,7 +286,7 @@ const AdminModeration = () => {
                         <h2 className='text-xl font-bold text-gray-800 mb-4'>Flag Review</h2>
                         
                         <div className='mb-4 p-3 bg-gray-50 rounded'>
-                            <p className='text-sm text-gray-600'>Doctor: <span className='font-semibold text-gray-800'>{selectedReview.docName}</span></p>
+                            <p className='text-sm text-gray-600'>Physiotherapist: <span className='font-semibold text-gray-800'>{selectedReview.docName}</span></p>
                             <p className='text-sm text-gray-600'>Rating: <span className='font-semibold'>⭐ {selectedReview.rating}/5</span></p>
                         </div>
 

@@ -1,8 +1,9 @@
-import React, { useContext, useEffect, useState } from 'react'
-import { DoctorContext } from '../../context/DoctorContext'
-import { AppContext } from '../../context/AppContext'
+import { useContext, useEffect, useState } from 'react'
+import { DoctorContext } from '../../context/DoctorContextContext'
+import { AppContext } from '../../context/AppContextContext'
 import { toast } from 'react-toastify'
 import axios from 'axios'
+import { Link } from 'react-router-dom'
 
 const DoctorProfile = () => {
 
@@ -20,9 +21,13 @@ const DoctorProfile = () => {
                 about: profileData.about,
                 available: profileData.available,
                 clinicName: profileData.clinicName || '',
+                clinicLicenseNumber: profileData.clinicLicenseNumber || '',
                 clinicAddress: profileData.clinicAddress || '',
                 consultationModes: profileData.consultationModes || ['in-clinic'],
-                sameDayAvailable: profileData.sameDayAvailable || false
+                sameDayAvailable: profileData.sameDayAvailable || false,
+                homeVisitAvailable: true,
+                homeVisitFee: profileData.homeVisitFee || 0,
+                serviceRadius: profileData.serviceRadius || 15
             }
 
             const { data } = await axios.post(backendUrl + '/api/doctor/update-profile', updateData, { headers: { dToken } })
@@ -63,7 +68,7 @@ const DoctorProfile = () => {
         if (dToken) {
             getProfileData()
         }
-    }, [dToken])
+    }, [dToken, getProfileData])
 
     return profileData && (
         <div>
@@ -78,7 +83,7 @@ const DoctorProfile = () => {
 
                     <p className='flex items-center gap-2 text-3xl font-medium text-gray-700'>{profileData.name}</p>
                     <div className='flex items-center gap-2 mt-1 text-gray-600'>
-                        <p>{profileData.degree} - {profileData.speciality}</p>
+                        <p>Qualification: {profileData.degree} - {profileData.speciality}</p>
                         <button className='py-0.5 px-2 border text-xs rounded-full'>{profileData.experience}</button>
                     </div>
 
@@ -96,7 +101,7 @@ const DoctorProfile = () => {
 
                     {/* ----- Doc About ----- */}
                     <div>
-                        <p className='flex items-center gap-1 text-sm font-medium text-[#262626] mt-3'>About :</p>
+                        <p className='flex items-center gap-1 text-sm font-medium text-textPrimary mt-3'>About :</p>
                         <p className='text-sm text-gray-600 max-w-[700px] mt-1'>
                             {
                                 isEdit
@@ -121,13 +126,22 @@ const DoctorProfile = () => {
 
                     {/* ----- Clinic Info ----- */}
                     <div className='mt-4 pt-4 border-t'>
-                        <p className='text-sm font-medium text-[#262626] mb-3'>Clinic Information:</p>
+                        <p className='text-sm font-medium text-textPrimary mb-3'>Clinic Information:</p>
                         <div className='flex gap-2 py-2 mb-3'>
                             <p className='text-sm font-medium'>Clinic Name:</p>
                             <p className='text-sm'>
                                 {isEdit 
                                     ? <input type='text' placeholder='Your clinic name' onChange={(e) => setProfileData(prev => ({ ...prev, clinicName: e.target.value }))} value={profileData.clinicName || ''} className='border rounded p-1 text-xs w-48' />
                                     : profileData.clinicName || 'Not specified'
+                                }
+                            </p>
+                        </div>
+                        <div className='flex gap-2 py-2 mb-3'>
+                            <p className='text-sm font-medium'>Registration Number:</p>
+                            <p className='text-sm'>
+                                {isEdit
+                                    ? <input type='text' placeholder='Professional registration number' onChange={(e) => setProfileData(prev => ({ ...prev, clinicLicenseNumber: e.target.value }))} value={profileData.clinicLicenseNumber || ''} className='border rounded p-1 text-xs w-48' />
+                                    : profileData.clinicLicenseNumber || 'Not specified'
                                 }
                             </p>
                         </div>
@@ -140,11 +154,30 @@ const DoctorProfile = () => {
                                 }
                             </p>
                         </div>
+                        <div className='flex gap-2 py-2 mb-3'>
+                            <p className='text-sm font-medium'>District:</p>
+                            <p className='text-sm'>{profileData.address?.city || profileData.address?.district || profileData.address?.taluka || 'Not specified'}</p>
+                        </div>
+                    </div>
+
+                    <div className='mt-4 pt-4 border-t'>
+                        <p className='text-sm font-medium text-primary'>Home visits are available to all physiotherapists.</p>
+                        <label className='mt-3 flex items-center gap-2 text-sm'>Home visit fee:
+                            {isEdit ? <input type='number' min='0' value={profileData.homeVisitFee || 0} onChange={(event) => setProfileData(prev => ({ ...prev, homeVisitFee: event.target.value }))} className='w-28 border rounded p-1' /> : <span>{currency} {profileData.homeVisitFee || 0}</span>}
+                        </label>
+                        <label className='mt-3 flex items-center gap-2 text-sm'>Home visit service radius:
+                            {isEdit ? <input type='number' min='1' max='100' value={profileData.serviceRadius || 15} onChange={(event) => setProfileData(prev => ({ ...prev, serviceRadius: event.target.value }))} className='w-28 border rounded p-1' /> : <span>{profileData.serviceRadius || 15} km</span>}
+                        </label>
+                    </div>
+
+                    <div className='mt-4 pt-4 border-t text-sm'>
+                        <p className='font-medium'>Available Slots</p>
+                        <Link to='/doctor-slots' className='mt-2 inline-block text-primary underline'>Manage available slots</Link>
                     </div>
 
                     {/* ----- Consultation Modes ----- */}
                     <div className='mt-4 pt-4 border-t'>
-                        <p className='text-sm font-medium text-[#262626] mb-3'>Consultation Modes:</p>
+                        <p className='text-sm font-medium text-textPrimary mb-3'>Consultation Modes:</p>
                         <div className='flex gap-6 flex-wrap'>
                             <div className='flex gap-2 items-center'>
                                 <input 

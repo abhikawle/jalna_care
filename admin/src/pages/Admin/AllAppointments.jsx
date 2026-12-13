@@ -1,8 +1,8 @@
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { assets } from '../../assets/assets'
 import { useContext } from 'react'
-import { AdminContext } from '../../context/AdminContext'
-import { AppContext } from '../../context/AppContext'
+import { AdminContext } from '../../context/AdminContextContext'
+import { AppContext } from '../../context/AppContextContext'
 
 const AllAppointments = () => {
 
@@ -13,7 +13,7 @@ const AllAppointments = () => {
     if (aToken) {
       getAllAppointments()
     }
-  }, [aToken])
+  }, [aToken, getAllAppointments])
 
   return (
     <div className='w-full max-w-6xl m-5 '>
@@ -26,7 +26,7 @@ const AllAppointments = () => {
           <p>Patient</p>
           <p>Age</p>
           <p>Date & Time</p>
-          <p>Doctor</p>
+          <p>Physiotherapist</p>
           <p>Fees</p>
           <p>Action</p>
         </div>

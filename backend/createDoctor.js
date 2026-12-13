@@ -9,7 +9,10 @@ const createDoctor = async () => {
         console.log("DB Connected");
 
         const email = "admin@example.com";
-        const password = "Admin@123";
+        const password = process.env.SEED_DOCTOR_PASSWORD
+        if (!password || password.length < 8) {
+            throw new Error("SEED_DOCTOR_PASSWORD must be set and must contain at least 8 characters")
+        }
 
         // Hash password
         const salt = await bcrypt.genSalt(10);
@@ -35,7 +38,6 @@ const createDoctor = async () => {
         if (existingDoctor) {
             existingDoctor.password = hashedPassword;
             await existingDoctor.save();
-            console.log("Doctor password updated");
         } else {
             const newDoctor = new doctorModel(doctorData);
             await newDoctor.save();

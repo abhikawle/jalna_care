@@ -1,7 +1,6 @@
-import { createContext } from "react";
+import { AppContext } from './AppContextContext'
+import PropTypes from 'prop-types'
 
-
-export const AppContext = createContext()
 
 const AppContextProvider = (props) => {
 
@@ -40,3 +39,7 @@ const AppContextProvider = (props) => {
 }
 
 export default AppContextProvider
+
+AppContextProvider.propTypes = {
+    children: PropTypes.node.isRequired
+}

@@ -1,7 +1,7 @@
 import axios from 'axios'
-import React, { useContext, useState } from 'react'
-import { DoctorContext } from '../context/DoctorContext'
-import { AdminContext } from '../context/AdminContext'
+import { useContext, useState } from 'react'
+import { DoctorContext } from '../context/DoctorContextContext'
+import { AdminContext } from '../context/AdminContextContext'
 import { toast } from 'react-toastify'
 
 const Login = () => {
@@ -34,7 +34,7 @@ const Login = () => {
           setDToken(data.token)
           localStorage.setItem('dToken', data.token)
         } else {
-          toast.error(data.message || 'Doctor login failed')
+          toast.error(data.message || 'Physiotherapist login failed')
         }
       }
     } catch (error) {
@@ -44,25 +44,36 @@ const Login = () => {
   }
 
   return (
-    <form onSubmit={onSubmitHandler} className='min-h-[80vh] flex items-center'>
-      <div className='flex flex-col gap-3 m-auto items-start p-8 min-w-[340px] sm:min-w-96 border rounded-xl text-[#5E5E5E] text-sm shadow-lg'>
-        <p className='text-2xl font-semibold m-auto'><span className='text-primary'>{state}</span> Login</p>
-        <div className='w-full '>
-          <p>Email</p>
-          <input onChange={(e) => setEmail(e.target.value)} value={email} className='border border-[#DADADA] rounded w-full p-2 mt-1' type="email" required />
+    <main className='grid min-h-screen bg-[#f5f7fa] lg:grid-cols-[1.05fr_0.95fr]'>
+      <section className='hidden bg-[#28328C] p-12 text-white lg:flex lg:flex-col lg:justify-between'>
+        <div>
+          <p className='text-sm font-bold uppercase tracking-[0.18em] text-sky-200'>          RehabSphere</p>
+          <h1 className='mt-5 max-w-xl text-5xl font-extrabold leading-tight'>Healthcare operations, organized.</h1>
+          <p className='mt-5 max-w-lg text-lg leading-8 text-indigo-100'>Secure administration for appointments, professional verification, patients and home physiotherapy operations.</p>
         </div>
-        <div className='w-full '>
-          <p>Password</p>
-          <input onChange={(e) => setPassword(e.target.value)} value={password} className='border border-[#DADADA] rounded w-full p-2 mt-1' type="password" required />
+        <div className='rounded-2xl border border-white/10 bg-white/5 p-5'>
+          <p className='text-sm font-semibold'>Protected healthcare workspace</p>
+          <p className='mt-1 text-sm text-indigo-100'>Role-based access and audited administrative actions.</p>
         </div>
-        <button type='submit' className='bg-primary text-white w-full py-2 rounded-md text-base'>Login</button>
-        {
-          state === 'Admin'
-            ? <p>Doctor Login? <span onClick={() => setState('Doctor')} className='text-primary underline cursor-pointer'>Click here</span></p>
-            : <p>Admin Login? <span onClick={() => setState('Admin')} className='text-primary underline cursor-pointer'>Click here</span></p>
-        }
-      </div>
-    </form>
+      </section>
+      <section className='flex items-center justify-center px-5 py-10'>
+        <form onSubmit={onSubmitHandler} className='w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_24px_60px_rgba(15,23,42,0.12)] sm:p-8'>
+          <p className='text-xs font-bold uppercase tracking-[0.18em] text-sky-600'>RehabSphere</p>
+          <h2 className='mt-2 text-3xl font-extrabold text-slate-900'>{state === 'Admin' ? 'Admin login' : 'Physiotherapist login'}</h2>
+          <p className='mt-2 text-sm text-slate-500'>Sign in to access your secure workspace.</p>
+          <div className='mt-7 space-y-4'>
+            <label className='block text-sm font-bold text-slate-700'>Email<input onChange={(e) => setEmail(e.target.value)} value={email} className='mt-1 min-h-12 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100' type='email' required /></label>
+            <label className='block text-sm font-bold text-slate-700'>Password<input onChange={(e) => setPassword(e.target.value)} value={password} className='mt-1 min-h-12 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100' type='password' required /></label>
+          </div>
+          <button type='submit' className='mt-6 min-h-12 w-full rounded-xl bg-[#28328C] text-sm font-bold text-white shadow-sm hover:bg-[#1f2670]'>Sign in</button>
+          <p className='mt-5 text-center text-sm text-slate-600'>
+            {state === 'Admin'
+              ? <>Physiotherapist login? <button type='button' onClick={() => setState('Doctor')} className='font-bold text-sky-700'>Switch role</button></>
+              : <>Admin login? <button type='button' onClick={() => setState('Admin')} className='font-bold text-sky-700'>Switch role</button></>}
+          </p>
+        </form>
+      </section>
+    </main>
   )
 }
 

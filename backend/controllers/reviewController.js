@@ -1,5 +1,6 @@
 import doctorModel from "../models/doctorModel.js"
 import appointmentModel from "../models/appointmentModel.js"
+import reviewReportModel from "../models/reviewReportModel.js"
 
 // API to submit or update a review for an appointment
 const submitReview = async (req, res) => {
@@ -24,6 +25,9 @@ const submitReview = async (req, res) => {
         if (appointment.userId !== userId) {
             return res.json({ success: false, message: "Not authorized to review this appointment" })
         }
+        if (appointment.docId !== docId) {
+            return res.json({ success: false, message: "Appointment does not belong to this physiotherapist" })
+        }
 
         if (!appointment.isCompleted || appointment.cancelled) {
             return res.json({ success: false, message: "Can only review completed appointments" })
@@ -32,7 +36,7 @@ const submitReview = async (req, res) => {
         // Get doctor and user data for review
         const doctor = await doctorModel.findById(docId)
         if (!doctor) {
-            return res.json({ success: false, message: "Doctor not found" })
+            return res.json({ success: false, message: "Physiotherapist not found" })
         }
 
         const userName = appointment.userData?.name || "Anonymous"
@@ -99,12 +103,12 @@ const getDoctorReviews = async (req, res) => {
         const { docId } = req.body
 
         if (!docId) {
-            return res.json({ success: false, message: "Doctor ID required" })
+            return res.json({ success: false, message: "Physiotherapist ID required" })
         }
 
         const doctor = await doctorModel.findById(docId)
         if (!doctor) {
-            return res.json({ success: false, message: "Doctor not found" })
+            return res.json({ success: false, message: "Physiotherapist not found" })
         }
 
         // Sort reviews by most recent first
@@ -135,6 +139,9 @@ const hasUserReviewed = async (req, res) => {
         if (!appointment) {
             return res.json({ success: false, message: "Appointment not found" })
         }
+        if (appointment.userId !== userId) {
+            return res.status(403).json({ success: false, message: "Not authorized to view this review" })
+        }
 
         res.json({
             success: true,
@@ -149,6 +156,55 @@ const hasUserReviewed = async (req, res) => {
 }
 
 // API to delete a review (admin/moderator only)
+const respondToReview = async (req, res) => {
+    try {
+        const docId = req.body.docId
+        const { appointmentId, response } = req.body
+        if (!docId || !appointmentId || !String(response || '').trim()) {
+            return res.status(400).json({ success: false, message: 'Appointment and professional response are required.' })
+        }
+        const appointment = await appointmentModel.findOne({ _id: appointmentId, docId })
+        if (!appointment) return res.status(404).json({ success: false, message: 'Appointment not found.' })
+        const doctor = await doctorModel.findById(docId)
+        if (!doctor) return res.status(404).json({ success: false, message: 'Physiotherapist not found.' })
+        const reviewIndex = (doctor.reviews || []).findIndex((review) =>
+            String(review.appointmentId) === String(appointmentId)
+        )
+        if (reviewIndex < 0) return res.status(404).json({ success: false, message: 'Review not found.' })
+        doctor.reviews[reviewIndex].professionalResponse = String(response).trim().slice(0, 1000)
+        doctor.reviews[reviewIndex].professionalResponseAt = new Date()
+        await doctor.save()
+        return res.json({ success: true, message: 'Professional response saved.' })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Unable to save professional response.' })
+    }
+}
+
+const reportReview = async (req, res) => {
+    try {
+        const { userId, docId, appointmentId, reason, description } = req.body
+        if (!docId || !reason || !['inappropriate','false-information','medical-sensitive','harassment','spam','other'].includes(reason)) {
+            return res.status(400).json({ success: false, message: 'Valid review report details are required.' })
+        }
+        const appointment = appointmentId
+            ? await appointmentModel.findOne({ _id: appointmentId, userId, docId })
+            : null
+        if (appointmentId && !appointment) {
+            return res.status(403).json({ success: false, message: 'You cannot report this review.' })
+        }
+        const report = await reviewReportModel.create({
+            reviewerId: String(userId),
+            docId: String(docId),
+            appointmentId: appointmentId || null,
+            reason,
+            description: String(description || '').trim().slice(0, 1000)
+        })
+        return res.status(201).json({ success: true, reportId: report._id })
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Unable to submit review report.' })
+    }
+}
+
 const deleteReview = async (req, res) => {
     try {
         const { docId, userId, appointmentId } = req.body
@@ -159,7 +215,7 @@ const deleteReview = async (req, res) => {
 
         const doctor = await doctorModel.findById(docId)
         if (!doctor) {
-            return res.json({ success: false, message: "Doctor not found" })
+            return res.json({ success: false, message: "Physiotherapist not found" })
         }
 
         // Remove review from doctor's reviews
@@ -206,4 +262,4 @@ const deleteReview = async (req, res) => {
     }
 }
 
-export { submitReview, getDoctorReviews, hasUserReviewed, deleteReview }
+export { submitReview, getDoctorReviews, hasUserReviewed, respondToReview, reportReview, deleteReview }

@@ -37,7 +37,7 @@ const sendEmailOtp = async (email, otp) => {
     const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM } = process.env
     if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD) return false
     const transporter = nodemailer.createTransport({ host: SMTP_HOST, port: Number(SMTP_PORT || 465), secure: Number(SMTP_PORT || 465) === 465, auth: { user: SMTP_USER, pass: SMTP_PASSWORD } })
-    await transporter.sendMail({ from: SMTP_FROM || SMTP_USER, to: email, subject: 'JalnaCare verification code', text: `Your JalnaCare verification code is ${otp}. It expires in 5 minutes.` })
+    await transporter.sendMail({ from: SMTP_FROM || SMTP_USER, to: email, subject: 'RehabSphere verification code', text: `Your RehabSphere verification code is ${otp}. It expires in 5 minutes.` })
     return true
 }
 
@@ -51,7 +51,7 @@ const sendSms = async (phone, otp) => {
     const body = new URLSearchParams({
         To: `+91${phone}`,
         From: TWILIO_PHONE_NUMBER,
-        Body: `Your JalnaCare verification code is ${otp}. It expires in 5 minutes.`
+        Body: `Your RehabSphere verification code is ${otp}. It expires in 5 minutes.`
     })
     const credentials = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64')
     const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {
@@ -138,13 +138,13 @@ const verifyOtp = async (req, res) => {
             if (!name?.trim()) return res.status(400).json({ success: false, message: 'Name is required.' })
             const password = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10)
             const user = await userModel.create({ name: name.trim(), ...(channel === 'email' ? { email } : { phone }), password })
-            return res.json({ success: true, token: jwt.sign({ id: user._id }, process.env.JWT_SECRET) })
+            return res.json({ success: true, token: jwt.sign({ id: user._id, role: 'patient' }, process.env.JWT_SECRET, { expiresIn: '1h' }) })
         }
         if (purpose === 'forgot-password') {
             return res.json({ success: true, resetToken: jwt.sign({ phone, purpose: 'password-reset' }, process.env.JWT_SECRET, { expiresIn: '10m' }) })
         }
         const user = await userModel.findOne(channel === 'email' ? { email } : { phone })
-        return res.json({ success: true, token: jwt.sign({ id: user._id }, process.env.JWT_SECRET) })
+        return res.json({ success: true, token: jwt.sign({ id: user._id, role: 'patient' }, process.env.JWT_SECRET, { expiresIn: '1h' }) })
     } catch (error) {
         console.log(error)
         return res.status(error.statusCode || 500).json({ success: false, message: error.message })

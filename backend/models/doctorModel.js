@@ -13,14 +13,26 @@ const doctorSchema = new mongoose.Schema({
     fees: { type: Number, required: true },
     slots_booked: { type: Object, default: {} },
     address: { type: Object, required: true },
+    district: { type: String, default: '' },
+    taluka: { type: String, default: '' },
     date: { type: Number, required: true },
     
     // JalnaCare verification and trust fields
-    verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected', 'suspended'], default: 'pending' },
+    verificationStatus: { type: String, enum: ['Draft','Pending Verification','Under Review','Additional Information Required','Approved','Rejected','Suspended','pending','verified','rejected','suspended'], default: 'Pending Verification' },
+    active: { type: Boolean, default: true },
+    languages: { type: [String], default: [] },
+    qualifications: { type: [String], default: [] },
+    verificationHistory: [{
+        status: { type: String, required: true },
+        reason: { type: String, default: '' },
+        adminId: { type: String, default: null },
+        at: { type: Date, default: Date.now }
+    }],
     clinicName: { type: String, default: '' },
     clinicLicenseNumber: { type: String, default: '' },
     clinicAddress: { type: Object, default: { line1: '', line2: '', city: '', state: '', zipcode: '' } },
     phoneNumber: { type: String, default: '' },
+    isDemo: { type: Boolean, default: false },
     providerType: { type: String, enum: ['individual', 'clinic', 'hospital'], default: 'individual' },
     consultationModes: { type: [String], default: ['in-clinic'] },
     homeVisitAvailable: { type: Boolean, default: false },
@@ -28,6 +40,11 @@ const doctorSchema = new mongoose.Schema({
     serviceRadius: { type: Number, default: 0 },
     latitude: { type: Number, default: null },
     longitude: { type: Number, default: null },
+    gender: { type: String, enum: ['', 'female', 'male'], default: '' },
+    location: {
+        type: { type: String, enum: ['Point'] },
+        coordinates: { type: [Number], default: undefined },
+    },
     sameDayAvailable: { type: Boolean, default: false },
     
     // Ratings and reviews summary
@@ -43,6 +60,8 @@ const doctorSchema = new mongoose.Schema({
         moderationReason: { type: String, default: '' },
         moderatedBy: { type: String, default: '' },
         moderatedAt: { type: Date, default: null }
+        ,professionalResponse: { type: String, default: '', maxlength: 1000 }
+        ,professionalResponseAt: { type: Date, default: null }
     }],
     
     // Trust signals for JalnaCare
@@ -50,6 +69,8 @@ const doctorSchema = new mongoose.Schema({
     verificationDate: { type: Date, default: null },
     rejectionReason: { type: String, default: '' },
 }, { minimize: false })
+
+doctorSchema.index({ location: '2dsphere' })
 
 const doctorModel = mongoose.models.doctor || mongoose.model("doctor", doctorSchema);
 export default doctorModel;

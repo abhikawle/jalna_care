@@ -1,6 +1,6 @@
-import React, { useContext } from 'react'
-import { DoctorContext } from './context/DoctorContext';
-import { AdminContext } from './context/AdminContext';
+import { useContext } from 'react'
+import { DoctorContext } from './context/DoctorContextContext';
+import { AdminContext } from './context/AdminContextContext';
 import { Route, Routes } from 'react-router-dom'
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -18,6 +18,12 @@ import DoctorDashboard from './pages/Doctor/DoctorDashboard';
 import DoctorProfile from './pages/Doctor/DoctorProfile';
 import DoctorSlots from './pages/Doctor/DoctorSlots';
 import DoctorPatients from './pages/Doctor/DoctorPatients';
+import DoctorDocuments from './pages/Doctor/DoctorDocuments';
+import AdminSafety from './pages/Admin/AdminSafety';
+import DoctorNotifications from './pages/Doctor/DoctorNotifications';
+import AdminSupport from './pages/Admin/AdminSupport';
+import AdminAudit from './pages/Admin/AdminAudit';
+import DoctorP1 from './pages/Doctor/DoctorP1';
 
 const App = () => {
 
@@ -25,11 +31,12 @@ const App = () => {
   const { aToken } = useContext(AdminContext)
 
   return dToken || aToken ? (
-    <div className='bg-[#F8F9FD]'>
+    <div className='min-h-screen bg-[#F5F7FA] text-slate-900'>
       <ToastContainer />
       <Navbar />
       <div className='flex items-start'>
         <Sidebar />
+        <main className='min-w-0 flex-1 overflow-x-hidden'>
         <Routes>
           <Route path='/' element={<></>} />
           <Route path='/admin-dashboard' element={<Dashboard />} />
@@ -43,7 +50,14 @@ const App = () => {
           <Route path='/doctor-slots' element={<DoctorSlots />} />
           <Route path='/doctor-patients' element={<DoctorPatients />} />
           <Route path='/doctor-profile' element={<DoctorProfile />} />
+          <Route path='/doctor-documents' element={<DoctorDocuments />} />
+          <Route path='/doctor-notifications' element={<DoctorNotifications />} />
+          <Route path='/doctor-care-management' element={<DoctorP1 />} />
+          <Route path='/admin-safety' element={<AdminSafety />} />
+          <Route path='/admin-support' element={<AdminSupport />} />
+          <Route path='/admin-audit' element={<AdminAudit />} />
         </Routes>
+        </main>
       </div>
     </div>
   ) : (

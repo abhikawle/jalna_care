@@ -1,19 +1,18 @@
-import React from 'react'
 import { useContext, useEffect } from 'react'
-import { DoctorContext } from '../../context/DoctorContext'
-import { AppContext } from '../../context/AppContext'
+import { DoctorContext } from '../../context/DoctorContextContext'
+import { AppContext } from '../../context/AppContextContext'
 import { assets } from '../../assets/assets'
 
 const DoctorAppointments = () => {
 
-  const { dToken, appointments, getAppointments, cancelAppointment, completeAppointment } = useContext(DoctorContext)
+  const { dToken, appointments, getAppointments, cancelAppointment, completeAppointment, rescheduleAppointment, updateAppointmentStatus, generateArrivalOtp, respondToReview } = useContext(DoctorContext)
   const { slotDateFormat, calculateAge, currency } = useContext(AppContext)
 
   useEffect(() => {
     if (dToken) {
       getAppointments()
     }
-  }, [dToken])
+  }, [dToken, getAppointments])
 
   return (
     <div className='w-full max-w-6xl m-5 '>
@@ -51,6 +50,16 @@ const DoctorAppointments = () => {
                 : <div className='flex'>
                   <img onClick={() => cancelAppointment(item._id)} className='w-10 cursor-pointer' src={assets.cancel_icon} alt="" />
                   <img onClick={() => completeAppointment(item._id)} className='w-10 cursor-pointer' src={assets.tick_icon} alt="" />
+                  <button type='button' onClick={() => rescheduleAppointment(item._id)} className='min-h-8 px-2 text-xs border border-primary rounded text-primary'>Reschedule</button>
+                  <div className='ml-1 flex flex-wrap gap-1'>
+                    {item.status === 'Requested' && <button type='button' onClick={() => updateAppointmentStatus(item._id, 'Confirmed')} className='min-h-8 px-2 text-xs border border-emerald-600 rounded text-emerald-700'>Confirm</button>}
+                    {item.status === 'Confirmed' && <button type='button' onClick={() => updateAppointmentStatus(item._id, 'On the Way')} className='min-h-8 px-2 text-xs border border-blue-600 rounded text-blue-700'>On the Way</button>}
+                    {['Confirmed','On the Way','Arrived'].includes(item.status) && <button type='button' onClick={() => generateArrivalOtp(item._id)} className='min-h-8 px-2 text-xs border border-indigo-600 rounded text-indigo-700'>Arrival OTP</button>}
+                    {item.status === 'On the Way' && <button type='button' onClick={() => updateAppointmentStatus(item._id, 'Arrived')} className='min-h-8 px-2 text-xs border border-blue-600 rounded text-blue-700'>Arrived</button>}
+                    {item.status === 'Arrived' && <button type='button' onClick={() => updateAppointmentStatus(item._id, 'In Progress')} className='min-h-8 px-2 text-xs border border-amber-600 rounded text-amber-700'>Start</button>}
+                    {item.status === 'In Progress' && <button type='button' onClick={() => updateAppointmentStatus(item._id, 'Completed')} className='min-h-8 px-2 text-xs border border-emerald-600 rounded text-emerald-700'>Complete</button>}
+                    {item.isCompleted && item.hasReview && <button type='button' onClick={() => respondToReview(item._id)} className='min-h-8 px-2 text-xs border border-slate-500 rounded text-slate-700'>Respond to review</button>}
+                  </div>
                 </div>
             }
           </div>

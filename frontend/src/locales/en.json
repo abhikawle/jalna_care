@@ -1,22 +1,22 @@
 {
-  "brand": "JalnaCare",
+  "brand": "RehabSphere",
   "home": "Home",
-  "doctors": "Doctors",
+  "doctors": "Physiotherapists",
   "appointments": "Appointments",
   "profile": "Profile",
   "login": "Login",
   "register": "Register",
-  "registerDoctor": "Register as Doctor",
+  "registerDoctor": "Register as Physiotherapist",
   "bookAppointment": "Book Appointment",
   "myAppointments": "My Appointments",
   "homeVisit": "Home Visit",
   "emergency": "Emergency Contact",
-  "searchDoctor": "Search doctor",
+  "searchDoctor": "Find physiotherapist",
   "selectTaluka": "Select taluka",
   "allTalukas": "All talukas",
   "findCare": "Find care near you",
-  "simpleHealthcare": "Simple healthcare for Jalna district",
-  "bookAppointmentDescription": "Choose a trusted doctor and time.",
+  "simpleHealthcare": "Physiotherapy care across Maharashtra",
+  "bookAppointmentDescription": "Choose a trusted physiotherapist and time.",
   "myAppointmentsDescription": "See your upcoming and past visits.",
   "homeVisitDescription": "Get care at home in your village.",
   "emergencyDescription": "Reach emergency help quickly.",
@@ -35,18 +35,18 @@
   "next": "Next",
   "back": "Back",
   "save": "Save",
-  "noDoctors": "No doctors found",
-  "contactAfterBooking": "Book an appointment to contact this doctor",
+  "noDoctors": "No physiotherapists found",
+  "contactAfterBooking": "Book an appointment to contact this physiotherapist",
   "welcome": "Welcome",
   "careLauncherTitle": "How can we help today?",
-  "careLauncherSubtitle": "Find trusted care close to home in Jalna.",
+  "careLauncherSubtitle": "Find trusted physiotherapy care close to home across Maharashtra.",
   "location": "Location",
-  "chooseTaluka": "Choose your taluka",
-  "homeVisitToggle": "Show home visit doctors",
+  "chooseTaluka": "Choose your district",
+  "homeVisitToggle": "Show home visit physiotherapists",
   "emergencyCall": "Call 108 for an emergency",
   "emergencyCallAction": "Call emergency help",
   "quickActions": "Quick actions",
-  "viewAllDoctors": "View all doctors",
+  "viewAllDoctors": "View all physiotherapists",
   "careForYourVillage": "Care for your village"
   ,"phoneNumber": "Mobile number"
   ,"fullName": "Full name"
@@ -65,7 +65,7 @@
   ,"passwordHint": "Use at least 8 characters"
   ,"notificationsEnabled": "Appointment notifications"
   ,"chooseSpeciality": "Choose speciality"
-  ,"chooseDoctor": "Choose doctor"
+  ,"chooseDoctor": "Choose physiotherapist"
   ,"chooseDateTime": "Choose date and time"
   ,"reviewBooking": "Review booking"
   ,"appointmentConfirmed": "Appointment confirmed"
@@ -73,7 +73,8 @@
   ,"date": "Date"
   ,"time": "Time"
   ,"consultationType": "Consultation type"
-  ,"callDoctor": "Call Doctor"
+  ,"callDoctor": "Call Physiotherapist"
+  ,"doctor": "Physiotherapist"
   ,"directions": "Directions"
   ,"step": "Step"
   ,"emailLogin": "Use email and password"
